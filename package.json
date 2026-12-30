@@ -1,0 +1,11 @@
+{
+  "name": "riven-grader",
+  "version": "1.0.0",
+  "description": "Calificador de stats de rivens de Warframe",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "data": "python3 -I scripts/build_data.py export"
+  },
+  "license": "MIT"
+}
