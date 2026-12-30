@@ -41,14 +41,19 @@
   }
 
   function matchStat(label, stats) {
-    const key = squash(label);
-    if (key.length < 3) return null;
+    // fuera las letras sueltas (ruido del OCR) y se prueba también quitando palabras del final
+    const words = norm(label).split(' ').filter(w => w.length > 1 || /\d/.test(w));
     let best = null;
-    for (const s of stats) {
-      for (const k of statKeys(s)) {
-        // si el texto viene cortado o con ruido al final, comparar también contra el comienzo
-        const score = Math.max(similarity(key, k), k.length > 4 ? similarity(key.slice(0, k.length + 2), k) * 0.97 : 0);
-        if (!best || score > best.score) best = { stat: s, score };
+    for (let n = words.length; n >= 1; n--) {
+      const key = words.slice(0, n).join('').replace(/[^a-z]/g, '');
+      const penalty = (words.length - n) * 0.1; // cada palabra quitada resta, para no preferir "daño" a "daño grineer"
+      if (key.length < 3) continue;
+      for (const s of stats) {
+        for (const k of statKeys(s)) {
+          // si el texto viene cortado o con ruido al final, comparar también contra el comienzo
+          const score = Math.max(similarity(key, k), k.length > 4 ? similarity(key.slice(0, k.length + 2), k) * 0.97 : 0) - penalty;
+          if (!best || score > best.score) best = { stat: s, score };
+        }
       }
     }
     return best && best.score >= 0.62 ? best : null;
@@ -72,15 +77,18 @@
     return out;
   }
 
+  const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
   function findWeaponAndName(lines, weapons, stats, Names) {
     const sorted = weapons.slice().sort((a, b) => b[0].length - a[0].length);
     let best = null;
     for (const raw of lines) {
-      const line = raw.replace(/[^A-Za-zÀ-ÿ0-9\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      // sin tildes, para que "Vándalo" leído como "Vandalo" igual calce (mismo largo que el original)
+      const line = plain(raw).replace(/[^a-z0-9\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!line) continue;
-      const lower = line.toLowerCase();
+      const lower = line;
       for (const [wname, cls] of sorted) {
-        const w = wname.toLowerCase();
+        const w = plain(wname);
         const idx = lower.indexOf(w);
         if (idx === -1) continue;
         const before = lower[idx - 1], after = lower[idx + w.length];
@@ -104,17 +112,24 @@
   // Une cada renglón que no empieza con un número a la línea anterior.
   // Puede haber ruido corto antes del número (el candado de un stat bloqueado se lee como "a" o "@").
   const STARTS_STAT = /^\S{0,3}\s*([+\-–−]\s*\d|[x×]\s*\d)|^\S{0,2}\s*\d/i;
+  const SIGNED_START = /^\S{0,3}\s*([+\-–−]\s*\d|[x×]\s*\d)/i;
   const FOOTER = /^[^A-Za-z0-9]{0,3}(rm|mr)\s*\d/i;
 
+  // Un stat se corta como mucho en dos renglones; más que eso suele ser ruido del borde de la carta.
   function joinLines(raw) {
     const out = [];
+    let joins = 0;
     for (const line of raw) {
       if (FOOTER.test(line)) { out.push(line); out.push(''); continue; }
       const prev = out.length ? out[out.length - 1] : '';
-      if (prev && !STARTS_STAT.test(line) && !FOOTER.test(prev)) {
+      const prevIsStat = SIGNED_START.test(prev);
+      const hyphen = /-$/.test(prev); // nombre cortado: "Verglas Manti-" / "saticron"
+      if (prev && !STARTS_STAT.test(line) && (hyphen || !(prevIsStat && joins >= 1))) {
         out[out.length - 1] = /-$/.test(prev) ? prev + line : prev + ' ' + line;
+        joins++;
       } else {
         out.push(line);
+        joins = 0;
       }
     }
     return out.filter(Boolean);

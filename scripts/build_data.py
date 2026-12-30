@@ -115,7 +115,7 @@ def label(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def build_weapons(folder, en):
+def build_weapons(folder, en, es):
     weapons = json.load(open(os.path.join(folder, "ExportWeapons.json"), encoding="utf-8"))
     out = {}
     for v in weapons.values():
@@ -131,6 +131,9 @@ def build_weapons(folder, en):
         if cls == "rifle" and v.get("holsterCategory") == "SHOTGUN":
             cls = "shotgun"
         out[name] = cls
+        # nombre en español, como sale en la carta con el juego en español ("Toxocyst Dobles")
+        if es.get(v["name"]):
+            out[es[v["name"]]] = cls
     for n in KITGUNS:
         out[n] = "kitgun"
     for n in ZAWS:
@@ -184,8 +187,8 @@ def main(folder):
     open("js/data.js", "w", encoding="utf-8").write(js)
     print({k: len(v) for k, v in out.items()})
 
-    weapons = build_weapons(folder, en)
-    js = ("// Generado por scripts/build_data.py: nombre del arma -> tipo de riven.\n"
+    weapons = build_weapons(folder, en, es)
+    js = ("// Generado por scripts/build_data.py: nombre del arma (inglés y español) -> tipo de riven.\n"
           "(function (root) {\n"
           "  const RIVEN_WEAPONS = " + json.dumps(weapons, ensure_ascii=False) + ";\n"
           "  if (typeof module !== 'undefined' && module.exports) module.exports = RIVEN_WEAPONS;\n"

@@ -552,12 +552,28 @@
       });
       URL.revokeObjectURL(url);
       window.__lastOcrText = text; // para depurar desde la consola
-      return OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls: classSel.value });
+      return bestParse(text);
     } catch (err) {
       console.error(err);
       setScan(prefix + 'no se pudo leer la imagen. Prueba con otra captura o escribe los stats a mano.', 0);
       return null;
     }
+  }
+
+  // Si no se reconoce el arma, se prueba cada tipo de riven y se queda con el que deja
+  // todos los valores dentro de su rango (empezando por el elegido en el formulario).
+  function bestParse(text) {
+    const parse = cls => OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls });
+    const first = parse(classSel.value);
+    if (first.weapon) return first;
+    const order = [classSel.value].concat(Object.keys(DATA).filter(c => c !== classSel.value));
+    for (const cls of order) {
+      const found = cls === classSel.value ? first : parse(cls);
+      if (found.lines.length < MIN_LINES) continue;
+      const lines = found.lines.map(l => ({ stat: findStat(cls, l.id), raw: l.raw, isNegative: l.neg }));
+      if (G.inferRank(lines, {}) != null) return Object.assign(found, { guessedClass: cls !== classSel.value });
+    }
+    return first;
   }
 
   function applyScan(found, prefix) {
@@ -576,6 +592,7 @@
 
     const parts = [];
     if (found.weapon) parts.push('Leí ' + [found.weapon, found.name].filter(Boolean).join(' '));
+    else if (found.guessedClass) parts.push('No reconocí el arma; por los valores parece riven de ' + classSel.options[classSel.selectedIndex].text.toLowerCase());
     else parts.push('No reconocí el arma (revisa el tipo de riven)');
     parts.push(found.lines.length + ' stats');
     parts.push(rank != null ? 'rango ' + rank + ' (deducido de los valores)' : 'no pude deducir el rango');

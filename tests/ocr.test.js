@@ -66,6 +66,13 @@ test('textos en inglés y coma decimal', () => {
   ]);
 });
 
+test('arma con nombre en español y "%" separado del número', () => {
+  const r = OCR.parseRivenText('Toxocyst Dobles\nHexa-saticron\n+128.1% de multidisparo\n-63.5 % de cadencia de\nfuego', ctx);
+  assert.equal(r.weapon, 'Toxocyst Dobles');
+  assert.equal(r.cls, 'pistol');
+  assert.deepEqual(r.lines.map(l => [l.id, l.raw, l.neg]), [['WeaponFireIterationsMod', 128.1, false], ['WeaponFireRateMod', 63.5, true]]);
+});
+
 test('no confunde probabilidad crítica con probabilidad de estado', () => {
   const m = OCR.matchStat('de probabilidad de estado', DATA.rifle);
   assert.equal(m.stat.id, 'WeaponStunChanceMod');
@@ -78,6 +85,7 @@ const EXPECTED = {
   'torid-crita-caritis.webp': ['Torid', 'Crita-caritis', [['WeaponCritDamageMod', 127.1, false], ['WeaponViralDamageMod', 103.2, false], ['WeaponCritChanceMod', 178.9, false], ['WeaponRecoilReductionMod', 84.7, true]]],
   'torid-manti-argican.webp': ['Torid', 'Manti-argican', [['WeaponFactionDamageCorpus', 1.55, false], ['WeaponFactionDamageGrineer', 1.51, false], ['WeaponFireIterationsMod', 92.2, false], ['WeaponCritDamageMod', 105.7, true]]],
   'torid-pura-gelitox.webp': ['Torid', 'Pura-gelitox', [['WeaponToxinDamageMod', 95.1, false], ['WeaponFactionDamageInfested', 1.55, false], ['WeaponFreezeDamageMod', 103.2, false], ['WeaponReloadSpeedMod', 42.8, true]]],
+  'toxocyst-dobles-hexa-saticron.webp': ['Toxocyst Dobles', 'Hexa-saticron', [['WeaponFireIterationsMod', 128.1, false], ['WeaponStunChanceMod', 98.7, false], ['WeaponCritChanceMod', 157.9, false], ['WeaponFireRateMod', 63.5, true]]],
   'verglas-manti-saticron.webp': ['Verglas', 'Manti-saticron', [['WeaponCritChanceMod', 171.5, false], ['WeaponFactionDamageCorpus', 1.56, false], ['WeaponFireIterationsMod', 106.8, false], ['WeaponFactionDamageGrineer', 0.61, true]]],
 };
 

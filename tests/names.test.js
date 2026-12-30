@@ -33,6 +33,16 @@ for (const [name, lines] of REAL) {
   });
 }
 
+test('pistola: Toxocyst Dobles Hexa-saticron', () => {
+  const p = id => DATA.pistol.find(s => s.id === id);
+  const riven = [['WeaponFireIterationsMod', 128.1], ['WeaponStunChanceMod', 98.7], ['WeaponCritChanceMod', 157.9], ['WeaponFireRateMod', 63.5, true]]
+    .map(([id, raw, neg]) => ({ stat: p(id), raw, isNegative: !!neg }));
+  const res = G.gradeRiven(riven, {});
+  assert.ok(res.results.every(r => !r.outOfRange));
+  const pos = res.results.filter((r, i) => !riven[i].isNegative).sort((a, b) => b.deviation - a.deviation);
+  assert.equal(N.rivenName(pos.map(r => r.stat)), 'Hexa-saticron');
+});
+
 test('ejemplo de la wiki: Sati-critaata', () => {
   const s = ['WeaponFireIterationsMod', 'WeaponCritChanceMod', 'WeaponDamageAmountMod'].map(stat);
   assert.equal(N.rivenName(s), 'Sati-critaata');
