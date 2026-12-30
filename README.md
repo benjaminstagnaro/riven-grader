@@ -1,5 +1,7 @@
 # Riven Grader
 
+[![Pruebas](https://github.com/benjaminstagnaro/riven-grader/actions/workflows/tests.yml/badge.svg)](https://github.com/benjaminstagnaro/riven-grader/actions/workflows/tests.yml)
+
 Calificador de stats de rivens de **Warframe**. Subes una captura de tu riven (o escribes sus números) y te dice qué tan bueno salió cada roll, de **F** a **S+**, comparado con el rango real de ese stat en ese formato.
 
 **[Abrir el calificador](https://benjaminstagnaro.github.io/riven-grader/)**
@@ -9,7 +11,8 @@ Calificador de stats de rivens de **Warframe**. Subes una captura de tu riven (o
 ## Qué hace
 
 - **Lee capturas**: subes, arrastras o pegas (Ctrl+V) la imagen de la carta del riven y detecta el arma, el nombre clave, los stats con sus valores y el rango. Reconoce el juego en español y en inglés. Todo pasa en tu navegador con [Tesseract.js](https://github.com/naptha/tesseract.js); la imagen no se sube a ningún servidor.
-- **Guarda tus rivens** en el navegador con su nombre clave (por ejemplo *Torid Crita-caritis*) para volver a abrirlos cuando quieras.
+- **Varias capturas a la vez**: si subes o pegas varias, las lee una por una y guarda todas.
+- **Guarda tus rivens** en el navegador con su nombre clave (por ejemplo *Torid Crita-caritis*) para volver a abrirlos cuando quieras, con un respaldo en texto para pasarlos a otro navegador.
 - **Calcula el nombre clave** con la regla del juego si lo cargas a mano, y muestra los otros nombres posibles para buscarlo en warframe.market.
 - Detecta solo el formato del riven (2P0N, 2P1N, 3P0N, 3P1N) según cuántos positivos y negativos marques.
 - Califica cada stat según cuánto se aleja del promedio de su formato (de −10% a +10%), con su rango mínimo, promedio y máximo.
