@@ -472,7 +472,7 @@
 
   $('#scan-btn').addEventListener('click', () => scanInput.click());
   scanInput.addEventListener('change', () => {
-    if (scanInput.files[0]) readCapture(scanInput.files[0]);
+    readCaptures([...scanInput.files]);
     scanInput.value = '';
   });
 
@@ -481,16 +481,15 @@
   scan.addEventListener('drop', e => {
     e.preventDefault();
     scan.classList.remove('is-drop');
-    const f = [...(e.dataTransfer.files || [])].find(x => x.type.startsWith('image/'));
-    if (f) readCapture(f);
+    readCaptures([...(e.dataTransfer.files || [])]);
   });
 
   document.addEventListener('paste', e => {
     const items = e.clipboardData ? [...e.clipboardData.items] : [];
-    const item = items.find(i => i.type.startsWith('image/'));
-    if (item) {
+    const files = items.filter(i => i.type.startsWith('image/')).map(i => i.getAsFile());
+    if (files.length) {
       e.preventDefault();
-      readCapture(item.getAsFile());
+      readCaptures(files);
     }
   });
 
@@ -508,37 +507,63 @@
     if (progress != null) scanBar.style.width = Math.round(progress * 100) + '%';
   }
 
-  async function readCapture(file) {
-    if (scanning || !file) return;
+  // Una captura: se califica y se muestra. Varias: se leen una por una y cada una se guarda en Mis rivens.
+  async function readCaptures(files) {
+    files = files.filter(f => f && f.type.startsWith('image/'));
+    if (!files.length || scanning) return;
     if (!window.Tesseract) {
       setScan('El lector todavía se está cargando. Intenta de nuevo en unos segundos.', 0);
       return;
     }
     scanning = true;
     scan.classList.add('is-busy');
-    if (scanThumb.src) URL.revokeObjectURL(scanThumb.src);
-    scanThumb.src = URL.createObjectURL(file);
-    setScan('Abriendo la imagen…', 0.02);
+    const batch = files.length > 1;
+    let ok = 0;
+    const failed = [];
     try {
-      const { text, url } = await OCR.readImage(file, m => {
-        if (STEPS[m.status]) setScan(STEPS[m.status], m.status === 'recognizing text' ? 0.4 + m.progress * 0.6 : m.progress * 0.4);
-      });
-      URL.revokeObjectURL(url);
-      window.__lastOcrText = text; // para depurar desde la consola
-      applyScan(OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls: classSel.value }));
-    } catch (err) {
-      console.error(err);
-      setScan('No se pudo leer la imagen. Prueba con otra captura o escribe los stats a mano.', 0);
+      for (let i = 0; i < files.length; i++) {
+        const prefix = batch ? 'Captura ' + (i + 1) + ' de ' + files.length + ': ' : '';
+        const found = await readOne(files[i], prefix, (i + 1) / files.length);
+        if (found && applyScan(found, batch ? prefix : '')) {
+          if (batch) { saveCurrent(true); ok++; }
+        } else if (batch) {
+          failed.push(i + 1);
+        }
+      }
+      if (batch) {
+        let msg = 'Leí ' + ok + ' de ' + files.length + ' capturas y las guardé en Mis rivens.';
+        if (failed.length) msg += ' No pude leer la ' + failed.join(', ') + '; súbela sola o escríbela a mano.';
+        setScan(msg, 1);
+        toast(ok + ' rivens guardados en Mis rivens.');
+      }
     } finally {
       scanning = false;
       scan.classList.remove('is-busy');
     }
   }
 
-  function applyScan(found) {
+  async function readOne(file, prefix, share) {
+    if (scanThumb.src) URL.revokeObjectURL(scanThumb.src);
+    scanThumb.src = URL.createObjectURL(file);
+    setScan(prefix + 'abriendo la imagen…', 0.02);
+    try {
+      const { text, url } = await OCR.readImage(file, m => {
+        if (STEPS[m.status]) setScan(prefix + STEPS[m.status], m.status === 'recognizing text' ? 0.4 + m.progress * 0.6 : m.progress * 0.4);
+      });
+      URL.revokeObjectURL(url);
+      window.__lastOcrText = text; // para depurar desde la consola
+      return OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls: classSel.value });
+    } catch (err) {
+      console.error(err);
+      setScan(prefix + 'no se pudo leer la imagen. Prueba con otra captura o escribe los stats a mano.', 0);
+      return null;
+    }
+  }
+
+  function applyScan(found, prefix) {
     if (found.lines.length < MIN_LINES) {
-      setScan('No logré leer los stats de esta captura. Prueba recortándola a la carta del riven, o escríbelos a mano.', 0);
-      return;
+      setScan((prefix || '') + 'no logré leer los stats. Prueba recortando la captura a la carta del riven, o escríbelos a mano.', 0);
+      return false;
     }
     weaponInput.value = found.weapon || '';
     changeClass(found.cls);
@@ -557,7 +582,7 @@
     let msg = parts.join(', ') + '.';
     if (found.unmatched.length) msg += ' Algunas líneas no las entendí; revisa que estén todos los stats.';
     setScan(msg, 1);
-    grade(true);
+    return grade(!prefix);
   }
 
   // ---------- Guardar rivens ----------
@@ -579,16 +604,23 @@
     };
   }
 
-  function saveCurrent() {
+  function saveCurrent(silent) {
+    silent = silent === true;
     const r = currentRiven();
-    if (!r) return;
+    if (!r) return false;
     const out = Store.save(r);
     if (!out) {
       toast('No se pudo guardar: este navegador no permite guardar datos aquí.');
-      return;
+      return false;
     }
-    toast(out.updated ? 'Riven actualizado en Mis rivens.' : 'Riven guardado en Mis rivens.');
+    if (!silent) toast(out.updated ? 'Riven actualizado en Mis rivens.' : 'Riven guardado en Mis rivens.');
+    const btn = resultsEl.querySelector('.btn-save');
+    if (btn) {
+      btn.textContent = out.updated ? 'Actualizado' : 'Guardado';
+      btn.classList.add('is-done');
+    }
     renderSaved(out.entry.id);
+    return true;
   }
 
   const CLASS_NAMES = { rifle: 'Rifle', shotgun: 'Shotgun', pistol: 'Pistola', kitgun: 'Kitgun', melee: 'Melee', zaw: 'Zaw', archgun: 'Archgun' };
@@ -628,6 +660,25 @@
       list.appendChild(li);
     }
   }
+
+  // ---------- Respaldo ----------
+
+  const backup = $('#backup');
+  const backupText = $('#backup-text');
+  backup.addEventListener('toggle', () => { if (backup.open) backupText.value = Store.exportText(); });
+  $('#backup-copy').addEventListener('click', () => {
+    backupText.value = Store.exportText();
+    const fallback = () => { backupText.select(); toast('Selecciona el texto y cópialo con Ctrl+C.'); };
+    if (navigator.clipboard) navigator.clipboard.writeText(backupText.value).then(() => toast('Respaldo copiado.'), fallback);
+    else fallback();
+  });
+  $('#backup-import').addEventListener('click', () => {
+    const out = Store.importText(backupText.value);
+    if (out.error) { toast(out.error); return; }
+    renderSaved();
+    toast(out.added ? out.added + ' rivens importados.' : 'No había rivens nuevos en el respaldo.');
+    backupText.value = Store.exportText();
+  });
 
   function openSaved(r) {
     weaponInput.value = r.weapon || '';
@@ -686,6 +737,9 @@
     const t = $('#toast');
     t.textContent = msg;
     t.hidden = false;
+    t.classList.remove('is-in');
+    void t.offsetWidth; // reinicia la animación si llegan dos avisos seguidos
+    t.classList.add('is-in');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
   }

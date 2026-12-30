@@ -310,7 +310,23 @@ select option { background: var(--veil-2); }
 .overall-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .8rem; }
 .btn-save { border-style: solid; border-color: rgba(207,174,98,.6); color: var(--gold-hot); }
 .btn-save:hover { color: #fff; border-color: var(--gold-hot); }
+.btn-save.is-done { background: rgba(207,174,98,.15); }
 .other-names { font-size: .92rem; }
+
+/* Respaldo */
+.backup { margin-top: 1.25rem; color: var(--ivory-dim); }
+.backup summary { cursor: pointer; font-weight: 600; }
+.backup textarea {
+  width: 100%;
+  background: rgba(18, 13, 28, .7);
+  border: 1px solid rgba(185,176,201,.22);
+  color: var(--ivory);
+  font: 500 .85rem/1.4 ui-monospace, Consolas, monospace;
+  padding: .6rem;
+  resize: vertical;
+}
+.backup-actions { display: flex; gap: .6rem; margin-top: .6rem; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Mis rivens */
 .saved { max-width: 1120px; margin: 0 auto; padding: 2rem 1.5rem; border-top: 1px solid rgba(185,176,201,.12); }
@@ -496,15 +512,35 @@ select option { background: var(--veil-2); }
 
 .credits { font-size: .88rem; margin-top: 2rem; color: rgba(185,176,201,.7) !important; }
 
-/* Aviso flotante */
+/* Aviso flotante: arriba a la derecha, lejos del formulario */
 .toast {
   position: fixed;
-  left: 50%; bottom: 1.5rem;
-  transform: translateX(-50%);
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 50;
+  max-width: min(360px, calc(100vw - 2rem));
+  display: flex;
+  gap: .6rem;
+  align-items: center;
   background: var(--veil-2);
-  border: 1px solid var(--gold);
-  padding: .6rem 1rem;
+  border: 1px solid rgba(207,174,98,.55);
+  border-left: 3px solid var(--gold-hot);
+  padding: .75rem 1rem;
   font-weight: 600;
+  box-shadow: 0 12px 32px rgba(0,0,0,.55);
+}
+.toast::before {
+  content: '';
+  flex: none;
+  width: 9px; height: 9px;
+  background: var(--gold-hot);
+  transform: rotate(45deg);
+}
+.toast[hidden] { display: none; }
+.toast.is-in { animation: toast-in .25s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 600px) {
+  .toast { top: auto; bottom: 1rem; left: 1rem; right: 1rem; max-width: none; }
 }
 
 @media (max-width: 480px) {
