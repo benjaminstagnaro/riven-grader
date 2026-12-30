@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riven Grader — calificador de rivens de Warframe</title>
+  <meta name="claude:search" content="Calificador de stats de rivens de Warframe. Subes una captura del riven o escribes sus stats, y cada uno recibe una nota de F a S+ según qué tan cerca quedó del máximo de su rango; los rivens se pueden guardar con su nombre clave. Estilo oscuro violeta y dorado, parecido al bot Cat de Discord o a un riven grader.">
+  <meta name="description" content="Califica cada stat de tu riven de Warframe contra su rango real, al estilo del bot Cat.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="veil" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <svg class="sigil" viewBox="0 0 64 64" aria-hidden="true"><use href="#riven-sigil"/></svg>
+    <div>
+      <h1>Riven Grader</h1>
+      <p class="lede">Sube una captura de tu riven o escribe sus stats, y mira qué tan bueno salió cada roll comparado con su rango real.</p>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- La carta del riven es el formulario -->
+    <form id="riven-form" class="riven-card" autocomplete="off" novalidate>
+      <div class="card-top">
+        <svg class="card-sigil" viewBox="0 0 64 64" aria-hidden="true"><use href="#riven-sigil"/></svg>
+        <span class="format-chip" id="format-chip" aria-live="polite">Formato —</span>
+      </div>
+
+      <div class="scan" id="scan">
+        <input type="file" id="scan-input" accept="image/*" hidden>
+        <button type="button" class="btn-scan" id="scan-btn">Subir captura del riven</button>
+        <p class="scan-hint">También puedes arrastrarla aquí o pegarla con Ctrl+V.</p>
+        <div class="scan-status" id="scan-status" aria-live="polite" hidden>
+          <img id="scan-thumb" alt="Captura subida">
+          <div class="scan-info">
+            <p id="scan-text">Leyendo captura…</p>
+            <div class="scan-bar"><span id="scan-progress"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="riven-name" id="riven-name" hidden></p>
+
+      <div class="card-meta">
+        <label class="field field-weapon">
+          <span>Arma (opcional)</span>
+          <input id="weapon" type="text" list="weapon-list" placeholder="Ej. Torid" autocomplete="off">
+          <datalist id="weapon-list"></datalist>
+        </label>
+        <label class="field">
+          <span>Tipo de riven</span>
+          <select id="weapon-class">
+            <option value="rifle">Rifle (primaria)</option>
+            <option value="shotgun">Shotgun</option>
+            <option value="pistol">Pistola (secundaria)</option>
+            <option value="kitgun">Kitgun</option>
+            <option value="melee">Melee</option>
+            <option value="zaw">Zaw</option>
+            <option value="archgun">Archgun</option>
+          </select>
+        </label>
+        <label class="field field-rank">
+          <span>Rango del riven</span>
+          <select id="rank"></select>
+        </label>
+      </div>
+
+      <ol class="stat-lines" id="stat-lines"></ol>
+
+      <div class="card-actions">
+        <button type="button" class="btn-ghost" id="add-line">Agregar stat</button>
+        <button type="submit" class="btn-grade" id="grade-btn">Calificar riven</button>
+      </div>
+
+      <details class="advanced">
+        <summary>Opciones avanzadas</summary>
+        <label class="field">
+          <span>Disposición</span>
+          <input id="disposition" type="number" step="0.01" min="0.5" max="1.55" value="1.2">
+        </label>
+        <p class="hint">Desde octubre de 2026 todas las armas usan 1.2. Cámbiala solo para revisar rivens antiguos.</p>
+        <label class="check">
+          <input type="checkbox" id="sound" checked>
+          <span>Sonido al sacar S o S+</span>
+        </label>
+      </details>
+    </form>
+
+    <section class="results" id="results" aria-live="polite">
+      <div class="empty" id="empty">
+        <p class="empty-title">Tu riven aparecerá calificado aquí.</p>
+        <p>Sube una captura del riven, o escribe los stats tal cual salen en el juego y marca cuál es el negativo. El formato (2P1N, 3P1N…) se detecta solo.</p>
+        <button type="button" class="btn-ghost" id="load-example">Probar con un riven de ejemplo</button>
+      </div>
+    </section>
+  </main>
+
+  <section class="saved" aria-labelledby="saved-title">
+    <h2 id="saved-title">Mis rivens</h2>
+    <p class="saved-hint" id="saved-empty">Todavía no guardas ninguno. Califica un riven y usa «Guardar riven»; queda guardado en este navegador.</p>
+    <ul class="saved-list" id="saved-list"></ul>
+  </section>
+
+  <section class="how" aria-labelledby="how-title">
+    <h2 id="how-title">Cómo se calcula</h2>
+    <div class="how-grid">
+      <div>
+        <p>Cada stat de un riven sale de esta fórmula:</p>
+        <p class="formula">valor = base × disposición × formato × (rango + 1) / 9 × calidad</p>
+        <p>La calidad del roll va de 0.9 a 1.1. Por eso cada stat puede quedar hasta un 10% bajo o sobre su promedio, y esa diferencia es la que se califica.</p>
+        <p>El formato importa: con 3 positivos y 1 negativo cada positivo vale ×0.9375; con 2 positivos y 1 negativo, ×1.2375. Un 180% de crítico puede ser malo en un formato y perfecto en otro.</p>
+        <p>En los negativos la nota mide el roll igual que el bot Cat (más grande, nota más alta), pero a ti te conviene que sea bajo, así que también se indica si te pega suave o pesado.</p>
+        <p>El nombre clave sale de las sílabas de cada stat positivo: el de roll más alto da el prefijo, el segundo el núcleo y el más bajo el sufijo (por ejemplo <em>Sati-critaata</em> es Multishot, Critical Chance y Damage). Como el orden depende del roll interno, un mismo riven puede tener otros nombres posibles; también se muestran.</p>
+        <p>Al leer una captura, el rango se deduce de los valores. Revísalo si tu riven no está al máximo.</p>
+      </div>
+      <table class="scale">
+        <caption>Escala de notas</caption>
+        <thead><tr><th>Nota</th><th>Desviación del promedio</th></tr></thead>
+        <tbody id="scale-body"></tbody>
+      </table>
+    </div>
+    <p class="credits">Valores base, nombres de stats y sílabas sacados del export público de Warframe y revisados contra la wiki. La lectura de capturas usa Tesseract y funciona en tu navegador: la imagen no se sube a ningún lado. Proyecto de fans, sin relación con Digital Extremes.</p>
+  </section>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- Sigilo original inspirado en el estilo del Velo, no es el ícono oficial -->
+      <symbol id="riven-sigil" viewBox="0 0 64 64">
+        <path d="M32 3 L45 20 L32 61 L19 20 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M32 13 L39 22 L32 46 L25 22 Z" fill="currentColor" opacity=".35"/>
+        <path d="M8 26 C16 22 22 23 26 30 M56 26 C48 22 42 23 38 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="32" cy="25" r="2.6" fill="currentColor"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <template id="line-template">
+    <li class="stat-line">
+      <select class="stat-select" aria-label="Stat"></select>
+      <div class="value-wrap">
+        <input class="stat-value" type="text" inputmode="decimal" placeholder="0.0" aria-label="Valor">
+        <span class="unit"></span>
+      </div>
+      <button type="button" class="sign-toggle" aria-pressed="false" title="Cambia entre positivo y negativo">Positivo</button>
+      <button type="button" class="remove-line" aria-label="Quitar este stat">×</button>
+    </li>
+  </template>
+
+  <script src="vendor/tesseract/tesseract.min.js" defer></script>
+  <script src="js/data.js"></script>
+  <script src="js/weapons.js"></script>
+  <script src="js/grader.js"></script>
+  <script src="js/names.js"></script>
+  <script src="js/ocr.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

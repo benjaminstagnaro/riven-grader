@@ -1,0 +1,740 @@
+// Interfaz del calificador: formulario, lectura de capturas, notas y rivens guardados.
+(function () {
+  'use strict';
+
+  const DATA = window.RIVEN_DATA;
+  const WEAPONS = window.RIVEN_WEAPONS;
+  const G = window.RivenGrader;
+  const Names = window.RivenNames;
+  const OCR = window.RivenOCR;
+  const Store = window.RivenStorage;
+  const MAX_LINES = 4;
+  const MIN_LINES = 2;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const $ = sel => document.querySelector(sel);
+  const form = $('#riven-form');
+  const classSel = $('#weapon-class');
+  const weaponInput = $('#weapon');
+  const rankSel = $('#rank');
+  const linesEl = $('#stat-lines');
+  const tpl = $('#line-template');
+  const resultsEl = $('#results');
+  const chip = $('#format-chip');
+  const addBtn = $('#add-line');
+  const dispInput = $('#disposition');
+  const soundBox = $('#sound');
+  const nameEl = $('#riven-name');
+
+  // Nombre clave leído de una captura; se usa mientras coincida con los stats del formulario.
+  let detectedName = '';
+  let lastGrade = null;
+
+  // ---------- Formulario ----------
+
+  for (let r = 8; r >= 0; r--) {
+    const o = document.createElement('option');
+    o.value = r;
+    o.textContent = r === 8 ? '8 (máximo)' : String(r);
+    rankSel.appendChild(o);
+  }
+
+  $('#weapon-list').innerHTML = WEAPONS
+    .map(([n]) => '<option value="' + n.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"></option>').join('');
+  const weaponEntry = name => WEAPONS.find(([n]) => n.toLowerCase() === String(name).trim().toLowerCase()) || null;
+
+  const statsFor = cls => DATA[cls] || [];
+  const findStat = (cls, id) => statsFor(cls).find(s => s.id === id);
+
+  function fillStatOptions(select, cls, selectedId) {
+    select.innerHTML = '';
+    const groups = [
+      ['Stats', statsFor(cls).filter(s => !s.splice)],
+      ['Solo por empalme', statsFor(cls).filter(s => s.splice)],
+    ];
+    for (const [label, stats] of groups) {
+      const og = document.createElement('optgroup');
+      og.label = label;
+      for (const s of stats) {
+        const o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = s.name;
+        og.appendChild(o);
+      }
+      select.appendChild(og);
+    }
+    if (selectedId && findStat(cls, selectedId)) select.value = selectedId;
+  }
+
+  function setNegative(line, neg) {
+    const btn = line.querySelector('.sign-toggle');
+    btn.setAttribute('aria-pressed', String(neg));
+    btn.textContent = neg ? 'Negativo' : 'Positivo';
+    updateChip();
+  }
+
+  const isNegative = line => line.querySelector('.sign-toggle').getAttribute('aria-pressed') === 'true';
+
+  // Algunos rasgos solo pueden ser positivos (elementos) o solo negativos.
+  function syncLine(line) {
+    const stat = findStat(classSel.value, line.querySelector('.stat-select').value);
+    const btn = line.querySelector('.sign-toggle');
+    if (!stat.neg) setNegative(line, false);
+    if (!stat.pos) setNegative(line, true);
+    btn.disabled = !(stat.pos && stat.neg);
+    btn.title = btn.disabled
+      ? (stat.pos ? 'Este stat no puede salir como negativo' : 'Este stat solo sale como negativo')
+      : 'Cambia entre positivo y negativo';
+    line.querySelector('.unit').textContent = stat.unit === 'x' ? '' : stat.unit;
+    line.querySelector('.stat-value').placeholder = stat.unit === 'x' ? 'x1.54' : '0.0';
+  }
+
+  function addLine(statId, value, neg) {
+    if (linesEl.children.length >= MAX_LINES) return null;
+    const line = tpl.content.firstElementChild.cloneNode(true);
+    fillStatOptions(line.querySelector('.stat-select'), classSel.value, statId);
+    if (value != null) line.querySelector('.stat-value').value = value;
+    linesEl.appendChild(line);
+    setNegative(line, !!neg);
+    syncLine(line);
+    refreshLineButtons();
+    return line;
+  }
+
+  function setLines(lines) {
+    linesEl.innerHTML = '';
+    for (const l of lines.slice(0, MAX_LINES)) addLine(l.id, l.raw, l.neg);
+    while (linesEl.children.length < MIN_LINES) addLine();
+  }
+
+  function refreshLineButtons() {
+    const n = linesEl.children.length;
+    addBtn.disabled = n >= MAX_LINES;
+    linesEl.querySelectorAll('.remove-line').forEach(b => {
+      b.disabled = n <= MIN_LINES;
+      b.style.visibility = n <= MIN_LINES ? 'hidden' : 'visible';
+    });
+    updateChip();
+  }
+
+  function updateChip() {
+    const lines = [...linesEl.children];
+    const neg = lines.filter(isNegative).length;
+    const pos = lines.length - neg;
+    const f = G.formatOf(pos, neg);
+    chip.textContent = f ? 'Formato ' + f : pos + 'P' + neg + 'N no existe';
+    chip.classList.toggle('invalid', !f);
+  }
+
+  linesEl.addEventListener('click', e => {
+    const line = e.target.closest('.stat-line');
+    if (!line) return;
+    if (e.target.closest('.sign-toggle')) setNegative(line, !isNegative(line));
+    if (e.target.closest('.remove-line') && linesEl.children.length > MIN_LINES) {
+      line.remove();
+      refreshLineButtons();
+    }
+  });
+
+  linesEl.addEventListener('change', e => {
+    if (e.target.matches('.stat-select')) syncLine(e.target.closest('.stat-line'));
+  });
+
+  // Si escriben "-" se asume negativo, salvo en Recoil donde un positivo se ve como "-93.3%".
+  linesEl.addEventListener('input', e => {
+    if (!e.target.matches('.stat-value')) return;
+    const line = e.target.closest('.stat-line');
+    const stat = findStat(classSel.value, line.querySelector('.stat-select').value);
+    const btn = line.querySelector('.sign-toggle');
+    const v = e.target.value.trim();
+    if (btn.disabled || !v) return;
+    if (v.startsWith('-')) setNegative(line, !stat.inverted);
+    else if (v.startsWith('+')) setNegative(line, !!stat.inverted);
+  });
+
+  function changeClass(cls) {
+    if (!DATA[cls]) return;
+    classSel.value = cls;
+    for (const line of linesEl.children) {
+      const select = line.querySelector('.stat-select');
+      fillStatOptions(select, cls, select.value);
+      syncLine(line);
+    }
+  }
+
+  classSel.addEventListener('change', () => changeClass(classSel.value));
+
+  weaponInput.addEventListener('change', () => {
+    const hit = weaponEntry(weaponInput.value);
+    if (hit) {
+      weaponInput.value = hit[0];
+      changeClass(hit[1]);
+    }
+  });
+
+  addBtn.addEventListener('click', () => {
+    const line = addLine();
+    if (line) line.querySelector('.stat-select').focus();
+  });
+
+  // ---------- Calificar ----------
+
+  function parseValue(raw) {
+    return parseFloat(String(raw).replace(',', '.').replace(/[x×%ms+\s]/gi, ''));
+  }
+
+  function readForm() {
+    return [...linesEl.children].map(line => {
+      const stat = findStat(classSel.value, line.querySelector('.stat-select').value);
+      return { stat, raw: parseValue(line.querySelector('.stat-value').value), isNegative: isNegative(line), el: line };
+    });
+  }
+
+  function showFormError(msg) {
+    let p = form.querySelector('.form-error');
+    if (!p) {
+      p = document.createElement('p');
+      p.className = 'form-error';
+      form.querySelector('.card-actions').after(p);
+    }
+    p.textContent = msg;
+  }
+
+  function clearFormError() {
+    const p = form.querySelector('.form-error');
+    if (p) p.remove();
+  }
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    grade(true);
+  });
+
+  function problemWith(lines) {
+    const missing = lines.find(l => !Number.isFinite(l.raw) || l.raw === 0);
+    if (missing) return 'Falta el valor de ' + missing.stat.name + '. Escríbelo tal cual sale en el juego.';
+    const ids = lines.map(l => l.stat.id);
+    if (new Set(ids).size !== ids.length) return 'Hay un stat repetido. Un riven no puede tener el mismo stat dos veces.';
+    return '';
+  }
+
+  function grade(fromUser) {
+    clearFormError();
+    const lines = readForm();
+    const problem = problemWith(lines);
+    if (problem) {
+      showFormError(problem);
+      return false;
+    }
+    const disposition = parseFloat(dispInput.value) || G.DEFAULT_DISPOSITION;
+    const res = G.gradeRiven(lines, { rank: Number(rankSel.value), disposition });
+    if (res.error) {
+      showFormError(res.error + ' Ahora tienes ' + res.positives + ' positivos y ' + res.negatives + ' negativos.');
+      return false;
+    }
+    res.naming = nameFor(res, lines);
+    lastGrade = { res, lines };
+    render(res, lines);
+    saveToHash(lines, res.naming.name);
+    if (fromUser && window.innerWidth <= 860) resultsEl.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    return true;
+  }
+
+  // Nombre clave: el leído de la captura si calza con los stats; si no, el calculado
+  // (el positivo con mejor roll da el prefijo, el segundo el núcleo y el peor el sufijo).
+  function nameFor(res, lines) {
+    const pos = res.results.filter((r, i) => !lines[i].isNegative);
+    const stats = pos.map(r => r.stat);
+    let name = Names.rivenName(pos.slice().sort((a, b) => b.deviation - a.deviation).map(r => r.stat));
+    if (detectedName) {
+      const ids = stats.map(s => s.id).sort().join();
+      const fits = Names.decompose(detectedName, statsFor(classSel.value)).some(seq => seq.slice().sort().join() === ids);
+      if (fits) name = detectedName;
+    }
+    const others = Names.allNames(stats).filter(n => n.toLowerCase() !== name.toLowerCase());
+    const full = [weaponInput.value.trim(), name].filter(Boolean).join(' ');
+    nameEl.hidden = !full;
+    nameEl.textContent = full;
+    return { name, full, others };
+  }
+
+  // ---------- Mostrar resultados ----------
+
+  function displayValue(stat, v, neg) {
+    if (stat.unit === 'x') {
+      const m = neg ? 1 - v / 100 : 1 + v / 100;
+      return 'x' + m.toFixed(2);
+    }
+    const shownNeg = stat.inverted ? !neg : neg;
+    return (shownNeg ? '-' : '+') + v.toFixed(1) + stat.unit;
+  }
+
+  const rangeText = (stat, n) => stat.unit === 'x' ? n.toFixed(1) : n.toFixed(1) + stat.unit;
+  const signed = n => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function button(cls, text, onClick) {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function render(res, lines) {
+    resultsEl.innerHTML = '';
+    const godRoll = res.godRoll && !res.results.some(r => r.outOfRange);
+    form.classList.toggle('is-godroll', godRoll);
+
+    if (godRoll) {
+      const b = el('div', 'godroll-banner', 'God roll');
+      b.appendChild(el('span', null, 'todos los positivos en S o S+'));
+      resultsEl.appendChild(b);
+    }
+
+    const bad = res.results.some(r => r.outOfRange);
+    const ov = el('div', 'overall tier-' + (bad ? 'x' : res.overall.tier));
+    ov.appendChild(el('div', 'grade overall-grade', bad ? '?' : res.overall.grade));
+    const ovText = el('div');
+    ovText.appendChild(el('h2', null, res.naming.full || 'Tu riven'));
+    const p = el('p');
+    if (bad) {
+      p.append('Hay stats fuera de rango para un riven ' + res.format + ' de rango ' + rankSel.value + '. Revisa los números, el tipo de riven y el rango.');
+    } else {
+      p.append('Nota general ' + res.overall.grade + ', puntaje ');
+      p.appendChild(el('span', 'score', res.score + '/100'));
+      p.append('. Tus positivos quedaron en promedio ' + signed(res.avgDev) + ' respecto a la media del formato ' + res.format + '.');
+    }
+    ovText.appendChild(p);
+    if (res.naming.others.length) {
+      ovText.appendChild(el('p', 'other-names', 'Otros nombres posibles: ' + res.naming.others.join(', ')));
+    }
+    const actions = el('div', 'overall-actions');
+    actions.appendChild(button('btn-ghost btn-save', 'Guardar riven', saveCurrent));
+    actions.appendChild(button('btn-ghost', 'Copiar enlace', copyLink));
+    ovText.appendChild(actions);
+    ov.appendChild(ovText);
+    resultsEl.appendChild(ov);
+
+    const list = el('ol', 'result-list');
+    resultsEl.appendChild(list);
+
+    const step = reducedMotion ? 0 : 220;
+    res.results.forEach((r, i) => {
+      const li = buildRow(r, lines[i].isNegative);
+      li.style.animationDelay = (i * step) + 'ms';
+      list.appendChild(li);
+      setTimeout(() => celebrate(li, r), i * step + 200);
+    });
+  }
+
+  function buildRow(r, neg) {
+    // Un valor imposible no recibe nota: casi siempre es un error de tipeo o de lectura.
+    const letter = r.outOfRange ? '?' : r.grade;
+    const li = el('li', 'result tier-' + (r.outOfRange ? 'x' : r.tier));
+    const gradeEl = el('div', 'grade', letter);
+    gradeEl.setAttribute('aria-label', r.outOfRange ? 'Sin nota: fuera de rango' : 'Nota ' + r.grade);
+    li.appendChild(gradeEl);
+
+    const body = el('div');
+    const head = el('div', 'result-head');
+    const name = el('span', 'result-name', r.stat.name);
+    if (neg) name.appendChild(el('span', 'tag tag-neg', 'negativo'));
+    if (r.stat.splice) name.appendChild(el('span', 'tag tag-splice', 'empalme'));
+    head.appendChild(name);
+    const val = el('span');
+    val.appendChild(el('span', 'result-value', displayValue(r.stat, r.value, neg)));
+    const dev = el('span', 'result-dev', signed(0));
+    val.appendChild(dev);
+    head.appendChild(val);
+    body.appendChild(head);
+
+    const label = el('div', 'result-label');
+    if (r.outOfRange) {
+      label.appendChild(el('strong', 'warn', 'Fuera de rango. '));
+      label.append('Revisa el tipo de riven, el rango o el número.');
+    } else if (neg) {
+      const txt = {
+        suave: ['Negativo suave', ': rodó bajo, te afecta poco.'],
+        normal: ['Negativo normal', ': afecta lo de un negativo promedio.'],
+        pesado: ['Negativo pesado', ': rodó alto, te afecta más de lo normal.'],
+      }[r.negativeImpact];
+      label.appendChild(el('strong', null, txt[0]));
+      label.append(txt[1]);
+    } else {
+      label.appendChild(el('strong', null, r.label));
+    }
+    if (!r.outOfRange && r.uncertainty > 0.75) {
+      label.append(' El juego redondea este número, así que la nota puede variar ±' + r.uncertainty.toFixed(1) + '%.');
+    }
+    body.appendChild(label);
+
+    const range = el('div', 'range');
+    const track = el('div', 'range-track');
+    const marker = el('span', 'range-marker');
+    marker.style.left = '50%';
+    track.appendChild(marker);
+    range.appendChild(track);
+    const labels = el('div', 'range-labels');
+    labels.appendChild(el('span', null, 'mín ' + rangeText(r.stat, r.min)));
+    labels.appendChild(el('span', null, 'prom ' + rangeText(r.stat, r.avg)));
+    labels.appendChild(el('span', null, 'máx ' + rangeText(r.stat, r.max)));
+    range.appendChild(labels);
+    body.appendChild(range);
+
+    li.appendChild(body);
+    li._dev = dev;
+    li._marker = marker;
+    return li;
+  }
+
+  // La parte de la "dopamina": contador, marcador, chispas y sonido.
+  function celebrate(li, r) {
+    li._marker.style.left = ((r.deviation + 10) / 20 * 100) + '%';
+    countUp(li._dev, r.outOfRange ? r.rawDev : r.deviation);
+    if (r.outOfRange) return;
+    if (r.grade === 'S+') {
+      sparks(li.querySelector('.grade'));
+      chime([523.25, 659.25, 783.99, 1046.5, 1318.5]);
+    } else if (r.grade === 'S') {
+      chime([659.25, 987.77]);
+    }
+  }
+
+  function countUp(node, target) {
+    if (reducedMotion) { node.textContent = signed(target); return; }
+    const t0 = performance.now();
+    const dur = 650;
+    const tick = now => {
+      const k = Math.min(1, (now - t0) / dur);
+      node.textContent = signed(target * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function sparks(target) {
+    if (reducedMotion) return;
+    const host = target.closest('.result');
+    const hr = host.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    const cx = tr.left - hr.left + tr.width / 2;
+    const cy = tr.top - hr.top + tr.height / 2;
+    for (let i = 0; i < 18; i++) {
+      const s = el('span', 'spark' + (i % 3 === 0 ? ' violet' : ''));
+      const a = (Math.PI * 2 * i) / 18 + Math.random() * .3;
+      const d = 40 + Math.random() * 45;
+      s.style.left = cx + 'px';
+      s.style.top = cy + 'px';
+      s.style.setProperty('--dx', Math.cos(a) * d + 'px');
+      s.style.setProperty('--dy', Math.sin(a) * d + 'px');
+      host.appendChild(s);
+      setTimeout(() => s.remove(), 1000);
+    }
+  }
+
+  let audioCtx;
+  function chime(notes) {
+    if (!soundBox.checked) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const now = audioCtx.currentTime;
+      notes.forEach((f, i) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        const t = now + i * 0.07;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.08, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t);
+        o.stop(t + 1);
+      });
+    } catch (_) { /* sin audio, sin problema */ }
+  }
+
+  // ---------- Leer captura ----------
+
+  const scan = $('#scan');
+  const scanInput = $('#scan-input');
+  const scanStatus = $('#scan-status');
+  const scanText = $('#scan-text');
+  const scanBar = $('#scan-progress');
+  const scanThumb = $('#scan-thumb');
+  let scanning = false;
+
+  $('#scan-btn').addEventListener('click', () => scanInput.click());
+  scanInput.addEventListener('change', () => {
+    if (scanInput.files[0]) readCapture(scanInput.files[0]);
+    scanInput.value = '';
+  });
+
+  scan.addEventListener('dragover', e => { e.preventDefault(); scan.classList.add('is-drop'); });
+  scan.addEventListener('dragleave', () => scan.classList.remove('is-drop'));
+  scan.addEventListener('drop', e => {
+    e.preventDefault();
+    scan.classList.remove('is-drop');
+    const f = [...(e.dataTransfer.files || [])].find(x => x.type.startsWith('image/'));
+    if (f) readCapture(f);
+  });
+
+  document.addEventListener('paste', e => {
+    const items = e.clipboardData ? [...e.clipboardData.items] : [];
+    const item = items.find(i => i.type.startsWith('image/'));
+    if (item) {
+      e.preventDefault();
+      readCapture(item.getAsFile());
+    }
+  });
+
+  const STEPS = {
+    'loading tesseract core': 'Cargando el lector (solo la primera vez)…',
+    'initializing tesseract': 'Preparando el lector…',
+    'loading language traineddata': 'Cargando español e inglés (solo la primera vez)…',
+    'initializing api': 'Preparando el lector…',
+    'recognizing text': 'Leyendo los stats…',
+  };
+
+  function setScan(text, progress) {
+    scanStatus.hidden = false;
+    scanText.textContent = text;
+    if (progress != null) scanBar.style.width = Math.round(progress * 100) + '%';
+  }
+
+  async function readCapture(file) {
+    if (scanning || !file) return;
+    if (!window.Tesseract) {
+      setScan('El lector todavía se está cargando. Intenta de nuevo en unos segundos.', 0);
+      return;
+    }
+    scanning = true;
+    scan.classList.add('is-busy');
+    if (scanThumb.src) URL.revokeObjectURL(scanThumb.src);
+    scanThumb.src = URL.createObjectURL(file);
+    setScan('Abriendo la imagen…', 0.02);
+    try {
+      const { text, url } = await OCR.readImage(file, m => {
+        if (STEPS[m.status]) setScan(STEPS[m.status], m.status === 'recognizing text' ? 0.4 + m.progress * 0.6 : m.progress * 0.4);
+      });
+      URL.revokeObjectURL(url);
+      window.__lastOcrText = text; // para depurar desde la consola
+      applyScan(OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls: classSel.value }));
+    } catch (err) {
+      console.error(err);
+      setScan('No se pudo leer la imagen. Prueba con otra captura o escribe los stats a mano.', 0);
+    } finally {
+      scanning = false;
+      scan.classList.remove('is-busy');
+    }
+  }
+
+  function applyScan(found) {
+    if (found.lines.length < MIN_LINES) {
+      setScan('No logré leer los stats de esta captura. Prueba recortándola a la carta del riven, o escríbelos a mano.', 0);
+      return;
+    }
+    weaponInput.value = found.weapon || '';
+    changeClass(found.cls);
+    detectedName = found.name;
+    setLines(found.lines);
+
+    const disposition = parseFloat(dispInput.value) || G.DEFAULT_DISPOSITION;
+    const rank = G.inferRank(readForm(), { disposition });
+    if (rank != null) rankSel.value = String(rank);
+
+    const parts = [];
+    if (found.weapon) parts.push('Leí ' + [found.weapon, found.name].filter(Boolean).join(' '));
+    else parts.push('No reconocí el arma (revisa el tipo de riven)');
+    parts.push(found.lines.length + ' stats');
+    parts.push(rank != null ? 'rango ' + rank + ' (deducido de los valores)' : 'no pude deducir el rango');
+    let msg = parts.join(', ') + '.';
+    if (found.unmatched.length) msg += ' Algunas líneas no las entendí; revisa que estén todos los stats.';
+    setScan(msg, 1);
+    grade(true);
+  }
+
+  // ---------- Guardar rivens ----------
+
+  function currentRiven() {
+    if (!lastGrade) return null;
+    const { res, lines } = lastGrade;
+    return {
+      name: res.naming.name,
+      weapon: weaponInput.value.trim(),
+      cls: classSel.value,
+      rank: Number(rankSel.value),
+      disposition: parseFloat(dispInput.value) || G.DEFAULT_DISPOSITION,
+      format: res.format,
+      grade: res.overall.grade,
+      tier: res.overall.tier,
+      score: res.score,
+      lines: lines.map((l, i) => ({ id: l.stat.id, raw: l.raw, neg: l.isNegative, grade: res.results[i].grade })),
+    };
+  }
+
+  function saveCurrent() {
+    const r = currentRiven();
+    if (!r) return;
+    const out = Store.save(r);
+    if (!out) {
+      toast('No se pudo guardar: este navegador no permite guardar datos aquí.');
+      return;
+    }
+    toast(out.updated ? 'Riven actualizado en Mis rivens.' : 'Riven guardado en Mis rivens.');
+    renderSaved(out.entry.id);
+  }
+
+  const CLASS_NAMES = { rifle: 'Rifle', shotgun: 'Shotgun', pistol: 'Pistola', kitgun: 'Kitgun', melee: 'Melee', zaw: 'Zaw', archgun: 'Archgun' };
+
+  function renderSaved(highlightId) {
+    const list = $('#saved-list');
+    const rivens = Store.list();
+    $('#saved-empty').hidden = rivens.length > 0;
+    list.innerHTML = '';
+    for (const r of rivens) {
+      const li = el('li', 'saved-item tier-' + (r.tier || 'b') + (r.id === highlightId ? ' is-new' : ''));
+      li.appendChild(el('span', 'grade saved-grade', r.grade));
+      const info = el('div', 'saved-info');
+      info.appendChild(el('span', 'saved-name', [r.weapon, r.name].filter(Boolean).join(' ') || 'Riven sin nombre'));
+      info.appendChild(el('span', 'saved-meta', (CLASS_NAMES[r.cls] || r.cls) + ', ' + r.format + ', rango ' + r.rank + ', ' + r.score + '/100'));
+      const stats = r.lines.map(l => {
+        const s = findStat(r.cls, l.id);
+        return (l.neg ? '−' : '+') + (s ? s.name : l.id);
+      }).join('   ');
+      info.appendChild(el('span', 'saved-stats', stats));
+      li.appendChild(info);
+      const actions = el('div', 'saved-actions');
+      actions.appendChild(button('btn-ghost', 'Abrir', () => openSaved(r)));
+      const del = button('btn-ghost btn-del', 'Borrar', () => {
+        if (del.dataset.confirm) {
+          Store.remove(r.id);
+          renderSaved();
+          toast('Riven borrado.');
+        } else {
+          del.dataset.confirm = '1';
+          del.textContent = 'Confirmar borrado';
+          setTimeout(() => { if (del.isConnected) { delete del.dataset.confirm; del.textContent = 'Borrar'; } }, 3000);
+        }
+      });
+      actions.appendChild(del);
+      li.appendChild(actions);
+      list.appendChild(li);
+    }
+  }
+
+  function openSaved(r) {
+    weaponInput.value = r.weapon || '';
+    changeClass(r.cls);
+    rankSel.value = String(r.rank);
+    dispInput.value = String(r.disposition || 1.2);
+    detectedName = r.name || '';
+    setLines(r.lines);
+    grade(false);
+    form.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // ---------- Compartir por enlace ----------
+
+  function saveToHash(lines, name) {
+    const parts = lines.map(l => l.stat.id + ':' + (l.isNegative ? 'n' : 'p') + ':' + l.raw);
+    const params = new URLSearchParams({ c: classSel.value, r: rankSel.value, s: parts.join(',') });
+    if (weaponInput.value.trim()) params.set('w', weaponInput.value.trim());
+    if (name) params.set('n', name);
+    if (dispInput.value !== '1.2') params.set('d', dispInput.value);
+    try { history.replaceState(null, '', '#' + params.toString()); } catch (_) { /* vista previa sin URL propia */ }
+  }
+
+  function loadFromHash() {
+    const h = location.hash.slice(1);
+    if (!h) return false;
+    try {
+      const p = new URLSearchParams(h);
+      const cls = p.get('c');
+      if (!DATA[cls]) return false;
+      const lines = (p.get('s') || '').split(',').filter(Boolean).slice(0, MAX_LINES).map(part => {
+        const [id, sign, val] = part.split(':');
+        return { id, raw: val, neg: sign === 'n' };
+      });
+      if (lines.length < MIN_LINES || lines.some(l => !findStat(cls, l.id))) return false;
+      weaponInput.value = p.get('w') || '';
+      changeClass(cls);
+      if (p.get('r')) rankSel.value = p.get('r');
+      if (p.get('d')) dispInput.value = p.get('d');
+      detectedName = p.get('n') || '';
+      setLines(lines);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function copyLink() {
+    const done = () => toast('Enlace copiado. Pégalo en Discord o donde quieras.');
+    if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(done, () => toast('No se pudo copiar. Copia la dirección desde la barra del navegador.'));
+    else toast('Copia la dirección desde la barra del navegador.');
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+
+  // ---------- Ejemplo y tabla de escala ----------
+
+  function loadExample() {
+    weaponInput.value = 'Torid';
+    changeClass('rifle');
+    rankSel.value = '8';
+    detectedName = '';
+    setLines([
+      { id: 'WeaponCritChanceMod', raw: '185.2' },
+      { id: 'WeaponCritDamageMod', raw: '147.0' },
+      { id: 'WeaponFireIterationsMod', raw: '108.0' },
+      { id: 'WeaponZoomFovMod', raw: '49.5', neg: true },
+    ]);
+    grade(true);
+  }
+
+  function buildScale() {
+    const body = $('#scale-body');
+    const f1 = n => (n > 0 ? '+' : '') + n.toFixed(1) + '%';
+    G.GRADES.forEach((g, i) => {
+      const tr = el('tr', 'tier-' + g.tier);
+      const upper = i === 0 ? 10 : G.GRADES[i - 1].min;
+      const lower = g.min === -Infinity ? -10 : g.min;
+      const td = el('td', 'grade', g.grade);
+      td.style.fontSize = '1.1rem';
+      td.style.textAlign = 'left';
+      tr.appendChild(td);
+      tr.appendChild(el('td', null, f1(lower) + ' a ' + f1(upper)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#load-example').addEventListener('click', loadExample);
+
+  // ---------- Inicio ----------
+  buildScale();
+  renderSaved();
+  if (loadFromHash()) {
+    grade(false);
+  } else {
+    setLines([
+      { id: 'WeaponCritChanceMod' },
+      { id: 'WeaponCritDamageMod' },
+      { id: 'WeaponDamageAmountMod' },
+      { id: 'WeaponZoomFovMod', neg: true },
+    ]);
+  }
+})();
