@@ -30,9 +30,9 @@
       </div>
 
       <div class="scan" id="scan">
-        <input type="file" id="scan-input" accept="image/*" hidden>
+        <input type="file" id="scan-input" accept="image/*" multiple hidden>
         <button type="button" class="btn-scan" id="scan-btn">Subir captura del riven</button>
-        <p class="scan-hint">También puedes arrastrarla aquí o pegarla con Ctrl+V.</p>
+        <p class="scan-hint">También puedes arrastrarla aquí o pegarla con Ctrl+V. Si subes varias, se guardan todas en Mis rivens.</p>
         <div class="scan-status" id="scan-status" aria-live="polite" hidden>
           <img id="scan-thumb" alt="Captura subida">
           <div class="scan-info">
@@ -102,6 +102,16 @@
     <h2 id="saved-title">Mis rivens</h2>
     <p class="saved-hint" id="saved-empty">Todavía no guardas ninguno. Califica un riven y usa «Guardar riven»; queda guardado en este navegador.</p>
     <ul class="saved-list" id="saved-list"></ul>
+    <details class="backup" id="backup">
+      <summary>Respaldo de Mis rivens</summary>
+      <p class="hint">Los rivens quedan guardados solo en este navegador. Copia este texto para guardarlo aparte o pasarlo a otro navegador, y pégalo aquí para recuperarlo.</p>
+      <label class="sr-only" for="backup-text">Texto del respaldo</label>
+      <textarea id="backup-text" rows="6" spellcheck="false"></textarea>
+      <div class="backup-actions">
+        <button type="button" class="btn-ghost" id="backup-copy">Copiar respaldo</button>
+        <button type="button" class="btn-ghost" id="backup-import">Importar lo pegado</button>
+      </div>
+    </details>
   </section>
 
   <section class="how" aria-labelledby="how-title">

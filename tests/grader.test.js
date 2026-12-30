@@ -106,3 +106,18 @@ test('god roll: todos los positivos en S o S+', () => {
   assert.equal(r.godRoll, true);
   assert.equal(r.results[3].negativeImpact, 'suave');
 });
+
+test('respaldo: exportar e importar sin duplicar', () => {
+  const mem = {};
+  global.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); } };
+  delete require.cache[require.resolve('../js/storage.js')];
+  const S = require('../js/storage.js');
+  const r = { name: 'Critatis', weapon: 'Torid', cls: 'rifle', rank: 8, lines: [{ id: 'WeaponCritChanceMod', raw: 170, neg: false }, { id: 'WeaponCritDamageMod', raw: 140, neg: false }] };
+  S.save(r);
+  const text = S.exportText();
+  assert.deepEqual(S.importText(text), { added: 0, skipped: 1 });
+  mem[S.KEY] = '[]';
+  assert.deepEqual(S.importText(text), { added: 1, skipped: 0 });
+  assert.ok(S.importText('hola').error);
+  delete global.localStorage;
+});
