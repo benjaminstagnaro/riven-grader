@@ -55,18 +55,7 @@ valor = base × disposición × formato × (rango + 1) / 9 × calidad
 | C | −9.5% a −4% |
 | F | −10% a −9.5% |
 
-El cálculo de la desviación da exactamente lo mismo que el bot **Cat** de Discord (comprobado con rolls reales en `tests/grader.test.js`). La escala de letras es propia: Cat usa 11 notas en tramos de 2% (S, A+, A, A−, B+, B, B−, C+, C, C−, F) y su S empieza en +9.5%, igual que nuestro S+.
-
-| Nota aquí | Equivale en Cat |
-|---|---|
-| S+ | S |
-| S | A+ (o A bajo +7.5%) |
-| A | A o A− |
-| B+ | B+ o A− |
-| B | B |
-| B− | B− o C+ |
-| C | C+, C o C− |
-| F | F |
+Cada nota se calcula con la fórmula de arriba y se comprueba con rolls reales en `tests/`.
 
 ### Nombre clave
 

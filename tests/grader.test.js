@@ -1,4 +1,4 @@
-// Pruebas con rolls reales calificados por el bot Cat (Acceltra, disposición 1.20, formato 3P1N).
+// Pruebas con rolls reales de un riven de Acceltra (disposición 1.20, formato 3P1N).
 // Ejecutar: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,8 +7,8 @@ const G = require('../js/grader.js');
 
 const rifle = id => DATA.rifle.find(s => s.id === id);
 
-const CAT_EXAMPLES = [
-  // [stat, valor, negativo?, desviación de Cat, nota de Cat]
+const REAL_ROLLS = [
+  // [stat, valor, negativo?, desviación esperada, nota esperada]
   ['WeaponFactionDamageInfested', 54.0, false, 6.67, 'A'],
   ['WeaponReloadSpeedMod', 59.3, false, 5.42, 'A'],
   ['WeaponZoomFovMod', 62.5, false, -7.39, 'C'],
@@ -19,10 +19,10 @@ const CAT_EXAMPLES = [
   ['WeaponProjectileSpeedMod', 86.0, true, 6.17, 'A'],
 ];
 
-for (const [id, value, neg, dev, grade] of CAT_EXAMPLES) {
-  test(`coincide con Cat: ${id} ${neg ? '-' : '+'}${value}`, () => {
+for (const [id, value, neg, dev, grade] of REAL_ROLLS) {
+  test(`roll real: ${id} ${neg ? '-' : '+'}${value}`, () => {
     const r = G.gradeStat(rifle(id), value, { format: '3P1N', isNegative: neg });
-    assert.ok(Math.abs(r.deviation - dev) < 0.05, `desviación ${r.deviation.toFixed(2)} vs Cat ${dev}`);
+    assert.ok(Math.abs(r.deviation - dev) < 0.05, `desviación ${r.deviation.toFixed(2)}, esperada ${dev}`);
     assert.equal(r.grade, grade);
     assert.equal(r.outOfRange, false);
   });

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Riven Grader — calificador de rivens de Warframe</title>
-  <meta name="claude:search" content="Calificador de stats de rivens de Warframe. Subes una captura del riven o escribes sus stats, y cada uno recibe una nota de F a S+ según qué tan cerca quedó del máximo de su rango; los rivens se pueden guardar con su nombre clave. Estilo oscuro violeta y dorado, parecido al bot Cat de Discord o a un riven grader.">
-  <meta name="description" content="Califica cada stat de tu riven de Warframe contra su rango real, al estilo del bot Cat.">
+  <meta name="claude:search" content="Calificador de stats de rivens de Warframe. Subes una captura del riven o escribes sus stats, y cada uno recibe una nota de F a S+ según qué tan cerca quedó del máximo de su rango; los rivens se pueden guardar con su nombre clave. Estilo oscuro violeta y dorado; también llamado riven grader o calificador de rivens.">
+  <meta name="description" content="Califica cada stat de tu riven de Warframe contra su rango real, desde una captura o a mano.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/style.css">
@@ -122,14 +122,13 @@
         <p class="formula">valor = base × disposición × formato × (rango + 1) / 9 × calidad</p>
         <p>La calidad del roll va de 0.9 a 1.1. Por eso cada stat puede quedar hasta un 10% bajo o sobre su promedio, y esa diferencia es la que se califica.</p>
         <p>El formato importa: con 3 positivos y 1 negativo cada positivo vale ×0.9375; con 2 positivos y 1 negativo, ×1.2375. Un 180% de crítico puede ser malo en un formato y perfecto en otro.</p>
-        <p>El porcentaje de cada stat da lo mismo que en el bot Cat; solo cambian los nombres de las notas. Cat no tiene S+: su S empieza en +9.5%, igual que el S+ de aquí. La tabla muestra la equivalencia.</p>
-        <p>En los negativos la nota mide el roll igual que el bot Cat (más grande, nota más alta), pero a ti te conviene que sea bajo, así que también se indica si te pega suave o pesado.</p>
+        <p>En los negativos la nota mide el roll igual que en los positivos (más grande, nota más alta), pero a ti te conviene que sea bajo, así que también se indica si te pega suave o pesado.</p>
         <p>El nombre clave sale de las sílabas de cada stat positivo: el de roll más alto da el prefijo, el segundo el núcleo y el más bajo el sufijo (por ejemplo <em>Sati-critaata</em> es Multishot, Critical Chance y Damage). Como el orden depende del roll interno, un mismo riven puede tener otros nombres posibles; también se muestran.</p>
         <p>Al leer una captura, el rango se deduce de los valores. Revísalo si tu riven no está al máximo.</p>
       </div>
       <table class="scale">
         <caption>Escala de notas</caption>
-        <thead><tr><th>Nota</th><th>Desviación del promedio</th><th>En Cat</th></tr></thead>
+        <thead><tr><th>Nota</th><th>Desviación del promedio</th></tr></thead>
         <tbody id="scale-body"></tbody>
       </table>
     </div>
