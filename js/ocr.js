@@ -14,6 +14,8 @@
     .trim();
 
   const squash = s => norm(s).replace(/[^a-z]/g, '');
+  // solo letras, sin quitar palabras: "de daño alos grineer" (el lector juntó "a los") sigue calzando
+  const letters = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
 
   function bigrams(s) {
     const out = new Map();
@@ -56,16 +58,29 @@
         }
       }
     }
+    // también el rótulo completo, letra por letra, contra los rótulos completos
+    const raw = letters(label.replace(/(^|\s)\S(?=\s|$)/g, ' '));
+    if (raw.length >= 3) {
+      for (const s of stats) {
+        for (const k of [s.en, s.es, s.name].map(letters)) {
+          if (k.length < 3) continue;
+          const score = Math.max(similarity(raw, k), k.length > 4 ? similarity(raw.slice(0, k.length + 2), k) * 0.97 : 0);
+          if (!best || score > best.score) best = { stat: s, score };
+        }
+      }
+    }
     return best && best.score >= 0.62 ? best : null;
   }
 
   // Línea de stat: "+185,2% de probabilidad crítica", "-49.5% Zoom", "x1.54 Damage to Grineer", "+9.1s Combo Duration".
   // Primero se busca un número con signo o con "x" (así el candado leído como "6" no se confunde con el valor).
-  const SIGNED = /([+\-–−])\s*(\d{1,3}(?:[.,]\d{1,3})?)\s*(%|s\b|m\b)?\s*(.+)$/i;
+  const SIGNED = /([+\-–−—])\s*(\d{1,3}(?:[.,]\d{1,3})?)\s*(%|s\b|m\b)?\s*(.+)$/i;
   const MULT = /(?:^|[^a-z])([x×])\s*(\d(?:[.,]\d{1,3})?)\s*(.+)$/i;
   const BARE = /(\d{1,3}(?:[.,]\d{1,3})?)\s*(%|s\b|m\b)?\s*(.+)$/i;
 
   function parseStatLine(line) {
+    // El OCR a veces lee el "1" pegado al signo como "l", "I" o "|": "-l12.2%" es "-112.2%".
+    line = line.replace(/([+\-–−—]\s*)[lI|!](?=\d)/g, '$11').replace(/(^|\s)[lI|](?=\d{2})/g, '$11');
     let m, out = null;
     if ((m = line.match(SIGNED))) out = { sign: m[1] === '+' ? '+' : '-', multiplier: false, value: m[2], label: m[4] };
     else if ((m = line.match(MULT))) out = { sign: '', multiplier: true, value: m[2], label: m[3] };
@@ -111,8 +126,8 @@
   // La carta corta las líneas largas ("+171.5% de probabilidad" / "crítica", "Verglas Manti-" / "saticron").
   // Une cada renglón que no empieza con un número a la línea anterior.
   // Puede haber ruido corto antes del número (el candado de un stat bloqueado se lee como "a" o "@").
-  const STARTS_STAT = /^\S{0,3}\s*([+\-–−]\s*\d|[x×]\s*\d)|^\S{0,2}\s*\d/i;
-  const SIGNED_START = /^\S{0,3}\s*([+\-–−]\s*\d|[x×]\s*\d)/i;
+  const STARTS_STAT = /^\S{0,3}\s*([+\-–−—]\s*[\dlI|]|[x×]\s*\d)|^\S{0,2}\s*\d/i;
+  const SIGNED_START = /^\S{0,3}\s*([+\-–−—]\s*[\dlI|]|[x×]\s*\d)/i;
   const FOOTER = /^[^A-Za-z0-9]{0,3}(rm|mr)\s*\d/i;
 
   // Un stat se corta como mucho en dos renglones; más que eso suele ser ruido del borde de la carta.
@@ -161,7 +176,8 @@
       else neg = p.sign === '-';
       if (!s.neg) neg = false;
       if (!s.pos) neg = true;
-      out.push({ id: s.id, raw: p.value, neg, text: line, score: m.score });
+      // signed: el signo se vio (o es un multiplicador x1.xx); si no, la revisión de plausibilidad puede invertirlo
+      out.push({ id: s.id, raw: p.value, neg, signed: !!p.sign || p.multiplier, text: line, score: m.score });
     }
 
     // Si no se reconoció el arma, el nombre clave igual puede estar en la captura.
@@ -213,7 +229,8 @@
     const sw = src.videoWidth || src.naturalWidth || src.width;
     const sh = src.videoHeight || src.naturalHeight || src.height;
     const r = rect || { x: 0, y: 0, w: sw, h: sh };
-    const scale = Math.min(3, Math.max(1, 1400 / r.w));
+    // opts.scale permite una segunda lectura con otro tamaño de letra cuando la primera salió dudosa
+    const scale = opts.scale || Math.min(3, Math.max(1, 1400 / r.w));
     const w = Math.round(r.w * scale), h = Math.round(r.h * scale);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -243,8 +260,35 @@
       px[i] = px[i + 1] = px[i + 2] = ink;
       px[i + 3] = 255;
     }
+    if (opts.trimFrame) trimFrame(px, w, h);
     g.putImageData(d, 0, 0);
     return c;
+  }
+
+  /**
+   * Borra lo que queda fuera del panel de texto de la carta. El borde del marco es una franja
+   * vertical larga cerca de los lados; si un "-" toca el marco (pasa en las líneas más anchas),
+   * el lector los junta y pierde el signo y el primer dígito. px ya está en blanco y negro.
+   */
+  function trimFrame(px, w, h) {
+    const band = Math.round(w * 0.18);
+    const minRun = h * 0.3;
+    const longestRun = x => {
+      let best = 0, run = 0;
+      for (let y = 0, i = x * 4; y < h; y++, i += w * 4) {
+        if (px[i] === 0) { if (++run > best) best = run; } else run = 0;
+      }
+      return best;
+    };
+    let left = -1, right = w;
+    for (let x = 0; x < band; x++) if (longestRun(x) > minRun) left = x;
+    for (let x = w - 1; x >= w - band; x--) if (longestRun(x) > minRun) right = x;
+    if (left < 0 && right >= w) return;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x <= left + 1 && x < w; x++) { const i = row + x * 4; px[i] = px[i + 1] = px[i + 2] = 255; }
+      for (let x = Math.max(0, right - 1); x < w; x++) { const i = row + x * 4; px[i] = px[i + 1] = px[i + 2] = 255; }
+    }
   }
 
   function loadImage(file) {
@@ -305,7 +349,7 @@
   // Avisa si el lector ya está cargado (para no mostrar "cargando" de más).
   const isReady = () => !!workerPromise;
 
-  const api = { parseRivenText, joinLines, parseStatLine, matchStat, similarity, readImage, readRegion, prepareImage, loadImage, isReady };
+  const api = { parseRivenText, joinLines, parseStatLine, matchStat, similarity, trimFrame, readImage, readRegion, prepareImage, loadImage, isReady };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RivenOCR = api;
 })(typeof self !== 'undefined' ? self : this);

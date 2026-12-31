@@ -740,6 +740,7 @@ select option { background: var(--veil-2); }
 .tag-new { color: var(--teal); border: 1px solid rgba(111,214,198,.5); }
 .tag-gone { color: var(--crimson); border: 1px solid rgba(224,90,116,.5); }
 .tag-alert { color: #1a1206; background: var(--gold-hot); }
+.tag-fixed { color: var(--ivory-dim); border: 1px dashed rgba(185,176,201,.5); cursor: help; }
 .tag-best { color: var(--gold-hot); border: 1px solid rgba(243,210,122,.5); font-size: .72rem; font-weight: 700; padding: 0 .35rem; }
 .mini-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .9rem; }
 .mini-actions .btn-ghost { padding: .35rem .7rem; font-size: .92rem; }

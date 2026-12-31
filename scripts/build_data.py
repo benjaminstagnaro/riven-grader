@@ -93,13 +93,11 @@ FLAT = {"WeaponPunctureDepthMod", "ComboDurationMod", "WeaponMeleeRangeIncMod",
 # Rasgos cuyo número en el juego va con el signo invertido (un positivo se ve "-93.3%")
 INVERTED = {"WeaponRecoilReductionMod"}
 
-# Corrección manual: la tabla actual de la wiki (dic 2026) da 180% base para
-# Impact/Puncture/Slash en cuerpo a cuerpo (182.2% a 222.8% en 3P1N), aunque el export marca 0.0133.
-OVERRIDES = {
-    ("melee", "WeaponArmorPiercingDamageMod"): 180.0,
-    ("melee", "WeaponImpactDamageMod"): 180.0,
-    ("melee", "WeaponSlashDamageMod"): 180.0,
-}
+# Corrección manual: la tabla actual de la wiki (dic 2026) da 180% base para Impact/Puncture/Slash
+# en todos los tipos de arma (182.2% a 222.8% en 3P1N), aunque el export marca 0.0133 (120%).
+# Comprobado con un riven real de Furis: +203.5% de perforación en 3P1N.
+PHYSICAL = {"WeaponArmorPiercingDamageMod", "WeaponImpactDamageMod", "WeaponSlashDamageMod"}
+OVERRIDES = {(cls, tag): 180.0 for cls in RIVENS for tag in PHYSICAL}
 
 
 KITGUNS = ["Catchmoon", "Gaze", "Rattleguts", "Tombfinger", "Sporelacer", "Vermisplicer"]

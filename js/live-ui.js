@@ -39,6 +39,8 @@
     cls: null,
     alertIds: [],
     shown: null,       // entrada del historial que se está mostrando
+    retries: 0,        // relecturas hechas por una lectura dudosa
+    retryPending: false,
     startedAt: 0,
     lastCardAt: 0,
   };
@@ -184,17 +186,17 @@
     OCR.readRegion(c, { x: 0, y: 0, w: 16, h: 16 }).catch(() => {});
   }
 
-  // Miniatura en escala de grises de una zona, para notar cambios.
+  // Máscara del texto de la carta grande (dónde hay letras), para notar cambios de verdad:
+  // los destellos y rayos animados del juego cambian colores, pero no dónde está el texto.
   const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = 48; thumbCanvas.height = 32;
+  thumbCanvas.width = 120; thumbCanvas.height = 80;
   const thumbCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
   function thumbnail(src, r) {
-    thumbCtx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, 48, 32);
-    const d = thumbCtx.getImageData(0, 0, 48, 32).data;
-    const out = new Uint8Array(48 * 32);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) out[j] = (d[i] + d[i + 1] + d[i + 2]) / 3;
-    return out;
+    thumbCtx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, 120, 80);
+    return L.textMask(thumbCtx.getImageData(0, 0, 120, 80).data);
   }
+  const STILL = 0.02;   // menos de 2% de píxeles distintos entre dos cuadros: la imagen está quieta
+  const CHANGED = 0.04; // más de 4% distinto respecto de la última lectura: cambió la carta
 
   function regionPixels(src, r) {
     const c = document.createElement('canvas');
@@ -220,12 +222,16 @@
     if (!W || !H) { schedule(500); return; }
     const R = L.cardRegions(W, H);
     const thumb = thumbnail(v, R.watch);
-    const moving = state.prevThumb && L.frameDiff(thumb, state.prevThumb) > 3;
+    const moving = state.prevThumb && L.maskDiff(thumb, state.prevThumb) > STILL;
     state.prevThumb = thumb;
-    if (moving) { schedule(300); return; }                                            // espera a que se quede quieta
-    if (state.lastThumb && L.frameDiff(thumb, state.lastThumb) < 4) { idleHint(); schedule(); return; } // nada cambió
+    if (moving) { schedule(300); return; }                                   // espera a que se quede quieta
+    const changed = !state.lastThumb || L.maskDiff(thumb, state.lastThumb) >= CHANGED;
+    if (!changed && !state.retryPending) { idleHint(); schedule(); return; } // nada cambió
+    if (changed) state.retries = 0;
+    state.retryPending = false;
     state.lastThumb = thumb;
-    await processFrame(grabFrame(v, W, H), W, H);
+    // un reintento por una lectura dudosa se hace en silencio, sin tocar el estado
+    await processFrame(grabFrame(v, W, H), W, H, { quiet: !changed });
     schedule();
   }
 
@@ -234,32 +240,50 @@
     setStatus('on', 'Mirando la pantalla. Abre el menú de rivens del juego para que lea las cartas.');
   }
 
-  async function processFrame(src, W, H) {
+  async function processFrame(src, W, H, opts) {
+    opts = opts || {};
     state.busy = true;
     try {
       const R = L.cardRegions(W, H);
       // con un aviso o menú encima, la carta grande queda oscura: no se lee
       if (L.brightness(regionPixels(src, R.center)) < L.MIN_BRIGHTNESS) return handle({ kind: 'none' });
       const ctx = { data: DATA, weapons: WEAPONS, names: Names, cls: state.cls || 'rifle' };
-      const read = r => OCR.readRegion(src, r, { adaptive: true }).then(t => L.parseCard(t, ctx));
-      if (state.running) setStatus('reading', 'Leyendo la carta…');
+      // se borra el marco de la carta (si toca un "-" el lector pierde el signo y el primer dígito)
+      const read = async r => {
+        let card = L.parseCard(await OCR.readRegion(src, r, { adaptive: true, trimFrame: true }), ctx);
+        if (card && !L.plausible(card, DATA)) {
+          // lectura dudosa: segunda pasada con otro tamaño de letra, y se queda con la mejor
+          const alt = L.parseCard(await OCR.readRegion(src, r, { adaptive: true, trimFrame: true, scale: 2 }), ctx);
+          if (alt && L.readingQuality(alt, DATA) > L.readingQuality(card, DATA)) card = alt;
+        }
+        return card;
+      };
+      // el aviso "Leyendo" aparece solo si la lectura tarda, para que la página no parpadee
+      if (!opts.quiet) readingTimer = setTimeout(() => { if (state.running) setStatus('reading', 'Leyendo la carta…'); }, 700);
       const center = await read(R.center);
       let left = null, right = null;
       if (center) {
         left = await read(R.left);
         if (!left) right = await read(R.right);
       }
-      return handle(L.classify({ center, left, right }));
+      const screen = L.classify({ center, left, right });
+      // si quedó algo dudoso, se vuelve a leer en los próximos cuadros (hasta dos veces)
+      const doubtful = [screen.current, screen.next].some(c => c && !L.plausible(c, DATA));
+      if (doubtful && state.retries < 2) { state.retries++; state.retryPending = true; }
+      return handle(screen);
     } catch (err) {
       console.error(err);
       return null;
     } finally {
+      clearTimeout(readingTimer);
       state.busy = false;
       if (state.running) {
-        setStatus('on', state.lastCardAt ? 'Mirando la pantalla. Última carta leída a las ' + time(state.lastCardAt) + '.' : 'Mirando la pantalla');
+        const text = state.lastCardAt ? 'Mirando la pantalla. Último cambio a las ' + time(state.lastCardAt) + '.' : 'Mirando la pantalla';
+        if (statusText.textContent !== text || statusEl.dataset.state !== 'on') setStatus('on', text);
       }
     }
   }
+  let readingTimer = null;
 
   // ---------- Qué hacer con cada pantalla ----------
 
@@ -272,15 +296,22 @@
   function handle(screen) {
     if (!state.session) newSession();
     if (screen.kind !== 'none') {
-      state.lastCardAt = Date.now();
       const c = screen.current;
       if (!state.cls || c.weapon.toLowerCase() !== state.weapon.toLowerCase()) setWeapon(c.weapon, c.cls);
     }
     const ev = state.session.feed(screen);
+    if (ev.type === 'current' || ev.type === 'roll' || ev.type === 'update') state.lastCardAt = Date.now();
     if (ev.type === 'current') showCurrent(ev.card);
     if (ev.type === 'roll') {
       state.shown = ev.entry;
       renderCompare(ev.cmp, ev.alerts);
+      renderHistory();
+      publish(ev.cmp.next.card, ev.cmp.next.res, 'Modo en vivo (roll nuevo)');
+      if (ev.alerts.length) alertUser(ev.alerts);
+    }
+    if (ev.type === 'update') {
+      // una lectura mejor del mismo roll: se corrige lo que se ve, sin contarlo como roll nuevo
+      if (!state.shown || state.shown === ev.entry) { state.shown = ev.entry; renderCompare(ev.cmp, ev.alerts); }
       renderHistory();
       publish(ev.cmp.next.card, ev.cmp.next.res, 'Modo en vivo (roll nuevo)');
       if (ev.alerts.length) alertUser(ev.alerts);
@@ -326,6 +357,11 @@
     if (marks.added) name.appendChild(el('span', 'tag tag-new', 'nuevo'));
     if (marks.removed) name.appendChild(el('span', 'tag tag-gone', 'se va'));
     if (marks.alert) name.appendChild(el('span', 'tag tag-alert', 'marcado'));
+    if (marks.fixed != null) {
+      const tag = el('span', 'tag tag-fixed', 'corregido');
+      tag.title = 'Se leyó ' + marks.fixed + ' y se corrigió: ese valor no es posible en este riven.';
+      name.appendChild(tag);
+    }
     head.appendChild(name);
     const val = el('span', 'mini-value', displayValue(r.stat, r.value, r.isNegative));
     val.appendChild(el('span', 'mini-dev', signed(r.outOfRange ? r.rawDev : r.deviation)));
@@ -356,7 +392,10 @@
     title.appendChild(t);
     art.appendChild(title);
     const list = el('ul', 'mini-stats');
-    res.results.forEach(r => list.appendChild(statRow(r, roleOf(r))));
+    res.results.forEach((r, i) => {
+      const line = card.lines[i];
+      list.appendChild(statRow(r, Object.assign({ fixed: line && line.fixedFrom }, roleOf(r))));
+    });
     art.appendChild(list);
     const foot = el('footer', 'mini-actions');
     foot.appendChild(button('btn-ghost btn-save', 'Guardar', () => saveCard(card, res)));
@@ -455,7 +494,8 @@
     histEmpty.hidden = h.length > 0;
     countEl.textContent = h.length ? String(h.length) : '';
     if (!h.length) return;
-    const best = h.reduce((a, e) => (!a || e.cmp.next.res.score > a.cmp.next.res.score ? e : a), null);
+    const valid = h.filter(e => !e.cmp.next.res.results.some(r => r.outOfRange));
+    const best = valid.reduce((a, e) => (!a || e.cmp.next.res.score > a.cmp.next.res.score ? e : a), null);
     h.forEach((entry, i) => {
       const res = entry.cmp.next.res;
       const li = el('li', 'history-item' + (entry === state.shown ? ' is-shown' : '') + (entry.cmp.alerts.length ? ' is-alert' : ''));
@@ -465,7 +505,7 @@
       info.appendChild(el('span', 'h-name', entry.card.weapon + ' ' + (entry.card.name || '')));
       const grades = el('span', 'h-grades');
       res.results.filter(r => !r.isNegative).forEach(r => grades.appendChild(el('span', 'h-grade tier-' + tierOf(r), gradeLetter(r))));
-      if (entry === best && h.length > 1) grades.appendChild(el('span', 'tag tag-best', 'mejor de la sesión'));
+      if (entry === best && valid.length > 1) grades.appendChild(el('span', 'tag tag-best', 'mejor de la sesión'));
       info.appendChild(grades);
       b.appendChild(info);
       b.appendChild(el('span', 'h-time', time(entry.time)));

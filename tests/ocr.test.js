@@ -98,3 +98,41 @@ for (const [file, [weapon, name, lines]] of Object.entries(EXPECTED)) {
     assert.deepEqual(r.unmatched, []);
   });
 }
+
+test('el "1" pegado al signo leído como "l" o "I" se corrige', () => {
+  assert.equal(OCR.parseStatLine('-l12.2% de perforación').value, 112.2);
+  assert.equal(OCR.parseStatLine('-l12.2% de perforación').sign, '-');
+  assert.equal(OCR.parseStatLine('+l35.2% de calor').value, 135.2);
+});
+
+test('raya larga como signo negativo', () => {
+  const p = OCR.parseStatLine('—44.3 % de cadencia de fuego');
+  assert.equal(p.sign, '-');
+  assert.equal(p.value, 44.3);
+});
+
+test('recorte del marco: se borra el borde de la carta y el "-" pegado a él se conserva', () => {
+  const w = 100, h = 60;
+  const px = new Uint8ClampedArray(w * h * 4).fill(255);
+  const ink = (x, y) => { const i = (y * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; };
+  for (let y = 0; y < h; y++) { ink(8, y); ink(9, y); ink(91, y); }   // bordes del marco
+  for (let x = 10; x < 16; x++) { ink(x, 30); ink(x, 31); }         // un "-" que toca el borde izquierdo
+  for (let y = 25; y < 37; y++) ink(20, y);                          // un "1"
+  for (let x = 0; x < 6; x++) for (let y = 0; y < h; y += 7) ink(x, y); // chispas fuera de la carta
+  OCR.trimFrame(px, w, h);
+  const at = (x, y) => px[(y * w + x) * 4];
+  assert.equal(at(8, 10), 255);   // borde borrado
+  assert.equal(at(91, 10), 255);
+  assert.equal(at(2, 14), 255);   // chispas de afuera borradas
+  assert.equal(at(12, 30), 0);    // el "-" sigue
+  assert.equal(at(20, 30), 0);    // el "1" sigue
+});
+
+test('recorte del marco: sin bordes no se toca nada', () => {
+  const w = 50, h = 40;
+  const px = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let x = 2; x < 10; x++) { const i = (20 * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = 0; }
+  const before = px.slice();
+  OCR.trimFrame(px, w, h);
+  assert.deepEqual(px, before);
+});

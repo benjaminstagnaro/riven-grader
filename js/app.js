@@ -534,7 +534,8 @@
   // Si no se reconoce el arma, se prueba cada tipo de riven y se queda con el que deja
   // todos los valores dentro de su rango (empezando por el elegido en el formulario).
   function bestParse(text) {
-    const parse = cls => OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls });
+    // la revisión de plausibilidad corrige las confusiones típicas del OCR (un "1" o un signo perdidos)
+    const parse = cls => window.RivenLive.repairCard(OCR.parseRivenText(text, { data: DATA, weapons: WEAPONS, names: Names, cls }), DATA);
     const first = parse(classSel.value);
     if (first.weapon) return first;
     const order = [classSel.value].concat(Object.keys(DATA).filter(c => c !== classSel.value));
@@ -568,6 +569,12 @@
     parts.push(found.lines.length + ' stats');
     parts.push(rank != null ? 'rango ' + rank + ' (deducido de los valores)' : 'no pude deducir el rango');
     let msg = parts.join(', ') + '.';
+    // valores que el lector vio mal y se corrigieron porque así no eran posibles
+    const fixed = found.lines.filter(l => l.fixedFrom != null);
+    if (fixed.length) {
+      const what = fixed.map(l => UI.statName(findStat(found.cls, l.id)) + ' (se leyó ' + l.fixedFrom + ')').join(', ');
+      msg += ' Corregí ' + (fixed.length === 1 ? 'un valor mal leído: ' : fixed.length + ' valores mal leídos: ') + what + '. Revisa que coincida con tu captura.';
+    }
     if (found.unmatched.length) msg += ' Algunas líneas no las entendí; revisa que estén todos los stats.';
     setScan(msg, 1);
     return grade(!prefix);
