@@ -1,0 +1,139 @@
+// Modo en vivo: clasificación de pantallas y comparación, con el texto real leído de 14 capturas del juego.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const DATA = require('../js/data.js');
+const WEAPONS = require('../js/weapons.js');
+const N = require('../js/names.js');
+const L = require('../js/live.js');
+const TEXTS = require('./fixtures/live-texts.json');
+
+const ctx = { data: DATA, weapons: WEAPONS, names: N, cls: 'rifle' };
+const screen = file => {
+  const t = TEXTS[file];
+  return L.classify({ center: L.parseCard(t.center, ctx), left: L.parseCard(t.left, ctx), right: L.parseCard(t.right, ctx) });
+};
+const ids = card => card.lines.map(l => [l.id, l.raw, l.neg]);
+
+const EXPECTED = {
+  '01-burston-antes.webp': ['single', 'Burston Critatis'],
+  '02-dialogo-bloquear.webp': ['none'],
+  '03-magistar-1-bloqueo.webp': ['single', 'Magistar Crita-visitor'],
+  '04-burston-eleccion.webp': ['choice', 'Burston Critatis', 'Burston Decidra', 'next'],
+  '05-magistar-eleccion-1-bloqueo.webp': ['choice', 'Magistar Crita-visitor', 'Magistar Crita-magnadra', 'next'],
+  '06-torid-2-bloqueos.webp': ['single', 'Torid Crita-caritis'],
+  '07-empalme-menu.webp': ['none'],
+  '08-empalme-seleccion.webp': ['none'],
+  '09-inventario-rivens.webp': ['none'],
+  '10-okina-eleccion-2-bloqueos.webp': ['choice', 'Okina Locti-calitis', 'Okina Cali-acritor', 'next'],
+  '11-okina-eleccion-invertida.webp': ['choice', 'Okina Locti-calitis', 'Okina Cali-acritor', 'current'],
+  '12-empalme-combinaciones-1.webp': ['none'],
+  '13-empalme-combinaciones-2.webp': ['none'],
+  '14-dialogo-variar.webp': ['none'],
+};
+
+const full = c => c.weapon + ' ' + c.name;
+
+for (const [file, [kind, a, b, selected]] of Object.entries(EXPECTED)) {
+  test('pantalla ' + file + ': ' + kind, () => {
+    const s = screen(file);
+    assert.equal(s.kind, kind);
+    if (kind === 'single') assert.equal(full(s.current), a);
+    if (kind === 'choice') {
+      assert.equal(full(s.current), a);
+      assert.equal(full(s.next), b);
+      assert.equal(s.selected, selected);
+    }
+  });
+}
+
+test('las cartas se leen completas, con su negativo', () => {
+  assert.deepEqual(ids(screen('04-burston-eleccion.webp').current), [
+    ['WeaponCritChanceMod', 210.7, false], ['WeaponCritDamageMod', 160.7, false], ['WeaponFactionDamageGrineer', 0.75, true]]);
+  assert.deepEqual(ids(screen('05-magistar-eleccion-1-bloqueo.webp').next), [
+    ['WeaponFireRateMod', 55.9, false], ['WeaponImpactDamageMod', 195.5, false], ['WeaponCritChanceMod', 213.9, false], ['WeaponCritDamageMod', 76.6, true]]);
+});
+
+test('un stat bloqueado no avisa aunque esté marcado', () => {
+  const s = L.createSession({ data: DATA, alertIds: ['WeaponCritChanceMod', 'WeaponMeleeDamageMod'] });
+  assert.equal(s.feed(screen('03-magistar-1-bloqueo.webp')).type, 'current');
+  const ev = s.feed(screen('05-magistar-eleccion-1-bloqueo.webp'));
+  assert.equal(ev.type, 'roll');
+  const cc = ev.cmp.kept.find(k => k.stat.id === 'WeaponCritChanceMod');
+  assert.equal(cc.same, true);
+  assert.deepEqual(ev.alerts, []);
+});
+
+test('avisa una sola vez cuando sale un stat marcado en S o S+', () => {
+  const s = L.createSession({ data: DATA, alertIds: ['WeaponCritChanceMod'] });
+  const base = screen('05-magistar-eleccion-1-bloqueo.webp');
+  // mismo roll pero con Critical Chance nuevo y casi al máximo (melee 3P1N: máximo ~222.8%)
+  const next = JSON.parse(JSON.stringify(base.next));
+  next.lines.find(l => l.id === 'WeaponCritChanceMod').raw = 222.0;
+  const ev = s.feed({ kind: 'choice', current: base.current, next, selected: 'next' });
+  assert.equal(ev.alerts.length, 1);
+  assert.equal(ev.alerts[0].stat.id, 'WeaponCritChanceMod');
+  assert.equal(ev.alerts[0].grade, 'S+');
+  // la misma pantalla otra vez (por ejemplo al cambiar la selección) no repite ni el aviso ni el historial
+  assert.equal(s.feed({ kind: 'choice', current: base.current, next, selected: 'current' }).type, 'same');
+  assert.equal(s.history.length, 1);
+});
+
+test('cambiar la selección entre las dos cartas no cuenta como roll nuevo', () => {
+  const s = L.createSession({ data: DATA, alertIds: [] });
+  assert.equal(s.feed(screen('10-okina-eleccion-2-bloqueos.webp')).type, 'roll');
+  assert.equal(s.feed(screen('11-okina-eleccion-invertida.webp')).type, 'same');
+  assert.equal(s.history.length, 1);
+});
+
+test('las pantallas que no son de rivens no cambian nada', () => {
+  const s = L.createSession({ data: DATA, alertIds: [] });
+  s.feed(screen('06-torid-2-bloqueos.webp'));
+  for (const f of ['02-dialogo-bloquear.webp', '07-empalme-menu.webp', '09-inventario-rivens.webp', '14-dialogo-variar.webp']) {
+    assert.equal(s.feed(screen(f)).type, 'idle');
+  }
+  assert.equal(full(s.current), 'Torid Crita-caritis');
+});
+
+test('comparación: mismos stats, cambia el negativo -> depende', () => {
+  const s = screen('10-okina-eleccion-2-bloqueos.webp');
+  const cmp = L.compareCards(s.current, s.next, { data: DATA, alertIds: [] });
+  assert.equal(cmp.added.length, 0);
+  assert.equal(cmp.removed.length, 0);
+  assert.equal(cmp.kept.filter(k => k.same).length, 2); // gas y daño crítico bloqueados
+  assert.equal(cmp.neg.kind, 'changed');
+  assert.equal(cmp.verdict, 'mixed');
+});
+
+test('comparación: stats distintos y stats marcados -> gana el que tiene más de los marcados', () => {
+  const s = screen('04-burston-eleccion.webp');
+  const plain = L.compareCards(s.current, s.next, { data: DATA, alertIds: [] });
+  assert.equal(plain.verdict, 'mixed');
+  const marked = L.compareCards(s.current, s.next, { data: DATA, alertIds: ['WeaponCritChanceMod', 'WeaponCritDamageMod'] });
+  assert.equal(marked.verdict, 'current');
+  assert.equal(marked.basis, 'marked');
+});
+
+test('comparación: mismos stats, todos mejores y mismo negativo -> el nuevo', () => {
+  const s = screen('03-magistar-1-bloqueo.webp');
+  const next = JSON.parse(JSON.stringify(s.current));
+  next.lines.find(l => l.id === 'WeaponMeleeDamageMod').raw = 200.1;
+  const cmp = L.compareCards(s.current, next, { data: DATA, alertIds: [] });
+  assert.equal(cmp.verdict, 'next');
+  const back = L.compareCards(next, s.current, { data: DATA, alertIds: [] });
+  assert.equal(back.verdict, 'current');
+});
+
+test('brillo y diferencia de cuadros', () => {
+  const bright = new Uint8ClampedArray(400 * 4).fill(40);
+  for (let i = 0; i < 40; i++) bright[i * 4] = 250;
+  assert.ok(L.brightness(bright, 1) >= 240);
+  assert.ok(L.brightness(new Uint8ClampedArray(400 * 4).fill(60), 1) < L.MIN_BRIGHTNESS);
+  assert.equal(L.frameDiff(new Uint8Array([10, 20]), new Uint8Array([10, 20])), 0);
+  assert.equal(L.frameDiff(new Uint8Array([0, 0]), new Uint8Array([10, 30])), 20);
+});
+
+test('zonas de la pantalla escalan con el alto', () => {
+  const a = L.cardRegions(2560, 1440), b = L.cardRegions(1920, 1080);
+  assert.ok(Math.abs(a.center.x / 2560 - b.center.x / 1920) < 0.002);
+  assert.ok(a.left.x + a.left.w < a.center.x && a.center.x + a.center.w < a.right.x);
+});
