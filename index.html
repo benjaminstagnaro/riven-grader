@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Riven Grader — calificador de rivens de Warframe</title>
-  <meta name="claude:search" content="Calificador de stats de rivens de Warframe. Subes una captura del riven o escribes sus stats, y cada uno recibe una nota de F a S+ según qué tan cerca quedó del máximo de su rango; los rivens se pueden guardar con su nombre clave. Estilo oscuro violeta y dorado; también llamado riven grader o calificador de rivens.">
-  <meta name="description" content="Califica cada stat de tu riven de Warframe contra su rango real, desde una captura o a mano.">
+  <meta name="claude:search" content="Calificador de stats de rivens de Warframe. Subes una captura del riven o escribes sus stats y cada uno recibe una nota de F a S+; un modo en vivo lee la pantalla del juego mientras rolleas, compara el riven actual con el nuevo y avisa cuando sale un stat marcado en S o S+. También muestra las combinaciones de empalme. Estilo oscuro violeta y dorado; también llamado riven grader o calificador de rivens.">
+  <meta name="description" content="Califica los stats de tus rivens de Warframe, compáralos en vivo mientras rolleas y planifica tus empalmes.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/style.css">
@@ -13,15 +13,28 @@
 <body>
   <div class="veil" aria-hidden="true"></div>
 
-  <header class="site-header">
-    <svg class="sigil" viewBox="0 0 64 64" aria-hidden="true"><use href="#riven-sigil"/></svg>
-    <div>
-      <h1>Riven Grader</h1>
-      <p class="lede">Sube una captura de tu riven o escribe sus stats, y mira qué tan bueno salió cada roll comparado con su rango real.</p>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="sigil" viewBox="0 0 64 64" aria-hidden="true"><use href="#riven-sigil"/></svg>
+      <div>
+        <h1>Riven Grader</h1>
+        <p class="lede">Califica tus rivens, compáralos en vivo mientras rolleas y planifica tus empalmes.</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button type="button" role="tab" id="tab-grade" aria-controls="view-grade" aria-selected="true">Calificar</button>
+      <button type="button" role="tab" id="tab-live" aria-controls="view-live" aria-selected="false" tabindex="-1">Modo en vivo</button>
+      <button type="button" role="tab" id="tab-splice" aria-controls="view-splice" aria-selected="false" tabindex="-1">Empalmes</button>
+    </nav>
+    <div class="lang" role="group" aria-label="Idioma de los nombres de stats">
+      <span>Stats en</span>
+      <button type="button" data-lang="en" aria-pressed="true">Inglés</button>
+      <button type="button" data-lang="es" aria-pressed="false">Español</button>
     </div>
   </header>
 
-  <main class="layout">
+  <main>
+  <section class="view view-grade" id="view-grade" role="tabpanel" aria-labelledby="tab-grade">
     <!-- La carta del riven es el formulario -->
     <form id="riven-form" class="riven-card" autocomplete="off" novalidate>
       <div class="card-top">
@@ -96,44 +109,108 @@
         <button type="button" class="btn-ghost" id="load-example">Probar con un riven de ejemplo</button>
       </div>
     </section>
+
+    <aside class="saved panel" aria-labelledby="saved-title">
+      <h2 id="saved-title">Mis rivens <span class="count" id="saved-count"></span></h2>
+      <p class="saved-hint" id="saved-empty">Todavía no guardas ninguno. Califica un riven y usa «Guardar riven»; queda guardado en este navegador.</p>
+      <ul class="saved-list" id="saved-list"></ul>
+      <details class="backup" id="backup">
+        <summary>Respaldo de Mis rivens</summary>
+        <p class="hint">Los rivens quedan guardados solo en este navegador. Copia este texto para guardarlo aparte o pasarlo a otro navegador, y pégalo aquí para recuperarlo.</p>
+        <label class="sr-only" for="backup-text">Texto del respaldo</label>
+        <textarea id="backup-text" rows="6" spellcheck="false"></textarea>
+        <div class="backup-actions">
+          <button type="button" class="btn-ghost" id="backup-copy">Copiar respaldo</button>
+          <button type="button" class="btn-ghost" id="backup-import">Importar lo pegado</button>
+        </div>
+      </details>
+    </aside>
+
+    <section class="how" aria-labelledby="how-title">
+      <h2 id="how-title">Cómo se calcula</h2>
+      <div class="how-grid">
+        <div>
+          <p>Cada stat de un riven sale de esta fórmula:</p>
+          <p class="formula">valor = base × disposición × formato × (rango + 1) / 9 × calidad</p>
+          <p>La calidad del roll va de 0.9 a 1.1. Por eso cada stat puede quedar hasta un 10% bajo o sobre su promedio, y esa diferencia es la que se califica.</p>
+          <p>El formato importa: con 3 positivos y 1 negativo cada positivo vale ×0.9375; con 2 positivos y 1 negativo, ×1.2375. Un 180% de crítico puede ser malo en un formato y perfecto en otro.</p>
+          <p>En los negativos la nota mide el roll igual que en los positivos (más grande, nota más alta), pero a ti te conviene que sea bajo, así que también se indica si te pega suave o pesado.</p>
+          <p>El nombre clave sale de las sílabas de cada stat positivo: el de roll más alto da el prefijo, el segundo el núcleo y el más bajo el sufijo (por ejemplo <em>Sati-critaata</em> es Multishot, Critical Chance y Damage). Como el orden depende del roll interno, un mismo riven puede tener otros nombres posibles; también se muestran.</p>
+          <p>Al leer una captura, el rango se deduce de los valores. Revísalo si tu riven no está al máximo.</p>
+        </div>
+        <table class="scale">
+          <caption>Escala de notas</caption>
+          <thead><tr><th>Nota</th><th>Desviación del promedio</th></tr></thead>
+          <tbody id="scale-body"></tbody>
+        </table>
+      </div>
+      <p class="credits">Valores base, nombres de stats y sílabas sacados del export público de Warframe y revisados contra la wiki. La lectura de capturas usa Tesseract y funciona en tu navegador: la imagen no se sube a ningún lado. Proyecto de fans, sin relación con Digital Extremes.</p>
+    </section>
+  </section>
+
+  <section class="view view-live" id="view-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+    <aside class="panel live-setup">
+      <h2>Sesión en vivo</h2>
+      <p class="live-status" id="live-status" data-state="off"><span class="dot" aria-hidden="true"></span><span id="live-status-text">Detenido</span></p>
+      <button type="button" class="btn-grade btn-wide" id="live-start">Iniciar modo en vivo</button>
+      <p class="hint">Comparte la pantalla donde tienes Warframe. La página lee las cartas cada vez que cambian; la imagen no sale de tu PC.</p>
+
+      <label class="field">
+        <span>Arma que vas a rollear</span>
+        <input id="live-weapon" type="text" list="weapon-list" placeholder="Se detecta sola al leer la carta" autocomplete="off">
+      </label>
+
+      <div class="alert-picker">
+        <p class="field-label">Avisarme cuando salga en S o S+</p>
+        <div class="chips" id="live-chips"><p class="hint">Elige el arma para ver sus stats.</p></div>
+        <p class="hint">Suena solo si el stat es nuevo: los que tienes bloqueados no avisan. Se recuerda por arma.</p>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" id="live-sound" checked>
+        <span>Sonido de aviso</span>
+      </label>
+
+      <details class="advanced">
+        <summary>Probar sin compartir pantalla</summary>
+        <p class="hint">Sube capturas de pantalla completa del juego, en orden, y la página las procesa como si las viera en vivo.</p>
+        <input type="file" id="live-test-input" accept="image/*" multiple hidden>
+        <button type="button" class="btn-ghost" id="live-test-btn">Subir capturas</button>
+      </details>
+    </aside>
+
+    <section class="live-main" id="live-main" aria-live="polite">
+      <div class="empty live-empty" id="live-empty">
+        <p class="empty-title">Así funciona</p>
+        <ol class="steps">
+          <li>Abre esta página en Chrome o Edge en tu segunda pantalla y aprieta «Iniciar modo en vivo».</li>
+          <li>Elige compartir la pantalla donde está Warframe. Conviene tener el juego en pantalla completa sin bordes.</li>
+          <li>Marca los stats que buscas para que suene cuando salgan en S o S+.</li>
+          <li>Rollea normal. Cuando dudes, mira aquí: el riven actual y el nuevo aparecen lado a lado, ya calificados.</li>
+        </ol>
+      </div>
+    </section>
+
+    <aside class="panel live-history">
+      <h2>Rolls de la sesión <span class="count" id="live-count"></span></h2>
+      <p class="hint" id="live-history-empty">Aquí aparecerá cada roll nuevo que veas.</p>
+      <ol class="history-list" id="live-history-list"></ol>
+    </aside>
+  </section>
+
+  <section class="view view-splice" id="view-splice" role="tabpanel" aria-labelledby="tab-splice" hidden>
+    <section class="panel splice-mine" aria-labelledby="splice-mine-title">
+      <h2 id="splice-mine-title">Empalmes para tu riven</h2>
+      <div id="splice-source"></div>
+      <div id="splice-options"></div>
+    </section>
+    <section class="splice-all" aria-labelledby="splice-all-title">
+      <h2 id="splice-all-title">Todas las combinaciones</h2>
+      <p class="lead-hint">Al empalmar, dos stats del riven se combinan en uno nuevo que conserva el mejor de los dos rolls, y entra un stat al azar.</p>
+      <div id="splice-table"></div>
+    </section>
+  </section>
   </main>
-
-  <section class="saved" aria-labelledby="saved-title">
-    <h2 id="saved-title">Mis rivens</h2>
-    <p class="saved-hint" id="saved-empty">Todavía no guardas ninguno. Califica un riven y usa «Guardar riven»; queda guardado en este navegador.</p>
-    <ul class="saved-list" id="saved-list"></ul>
-    <details class="backup" id="backup">
-      <summary>Respaldo de Mis rivens</summary>
-      <p class="hint">Los rivens quedan guardados solo en este navegador. Copia este texto para guardarlo aparte o pasarlo a otro navegador, y pégalo aquí para recuperarlo.</p>
-      <label class="sr-only" for="backup-text">Texto del respaldo</label>
-      <textarea id="backup-text" rows="6" spellcheck="false"></textarea>
-      <div class="backup-actions">
-        <button type="button" class="btn-ghost" id="backup-copy">Copiar respaldo</button>
-        <button type="button" class="btn-ghost" id="backup-import">Importar lo pegado</button>
-      </div>
-    </details>
-  </section>
-
-  <section class="how" aria-labelledby="how-title">
-    <h2 id="how-title">Cómo se calcula</h2>
-    <div class="how-grid">
-      <div>
-        <p>Cada stat de un riven sale de esta fórmula:</p>
-        <p class="formula">valor = base × disposición × formato × (rango + 1) / 9 × calidad</p>
-        <p>La calidad del roll va de 0.9 a 1.1. Por eso cada stat puede quedar hasta un 10% bajo o sobre su promedio, y esa diferencia es la que se califica.</p>
-        <p>El formato importa: con 3 positivos y 1 negativo cada positivo vale ×0.9375; con 2 positivos y 1 negativo, ×1.2375. Un 180% de crítico puede ser malo en un formato y perfecto en otro.</p>
-        <p>En los negativos la nota mide el roll igual que en los positivos (más grande, nota más alta), pero a ti te conviene que sea bajo, así que también se indica si te pega suave o pesado.</p>
-        <p>El nombre clave sale de las sílabas de cada stat positivo: el de roll más alto da el prefijo, el segundo el núcleo y el más bajo el sufijo (por ejemplo <em>Sati-critaata</em> es Multishot, Critical Chance y Damage). Como el orden depende del roll interno, un mismo riven puede tener otros nombres posibles; también se muestran.</p>
-        <p>Al leer una captura, el rango se deduce de los valores. Revísalo si tu riven no está al máximo.</p>
-      </div>
-      <table class="scale">
-        <caption>Escala de notas</caption>
-        <thead><tr><th>Nota</th><th>Desviación del promedio</th></tr></thead>
-        <tbody id="scale-body"></tbody>
-      </table>
-    </div>
-    <p class="credits">Valores base, nombres de stats y sílabas sacados del export público de Warframe y revisados contra la wiki. La lectura de capturas usa Tesseract y funciona en tu navegador: la imagen no se sube a ningún lado. Proyecto de fans, sin relación con Digital Extremes.</p>
-  </section>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
@@ -168,6 +245,11 @@
   <script src="js/names.js"></script>
   <script src="js/ocr.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/live.js"></script>
+  <script src="js/splice.js"></script>
+  <script src="js/ui-common.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/live-ui.js"></script>
+  <script src="js/splice-ui.js"></script>
 </body>
 </html>

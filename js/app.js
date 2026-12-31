@@ -8,6 +8,8 @@
   const Names = window.RivenNames;
   const OCR = window.RivenOCR;
   const Store = window.RivenStorage;
+  const UI = window.RivenUI;
+  const { el, button, toast, signed, displayValue, rangeText, CLASS_NAMES } = UI;
   const MAX_LINES = 4;
   const MIN_LINES = 2;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -58,7 +60,7 @@
       for (const s of stats) {
         const o = document.createElement('option');
         o.value = s.id;
-        o.textContent = s.name;
+        o.textContent = UI.statName(s);
         og.appendChild(o);
       }
       select.appendChild(og);
@@ -212,13 +214,14 @@
 
   function problemWith(lines) {
     const missing = lines.find(l => !Number.isFinite(l.raw) || l.raw === 0);
-    if (missing) return 'Falta el valor de ' + missing.stat.name + '. Escríbelo tal cual sale en el juego.';
+    if (missing) return 'Falta el valor de ' + UI.statName(missing.stat) + '. Escríbelo tal cual sale en el juego.';
     const ids = lines.map(l => l.stat.id);
     if (new Set(ids).size !== ids.length) return 'Hay un stat repetido. Un riven no puede tener el mismo stat dos veces.';
     return '';
   }
 
-  function grade(fromUser) {
+  // quiet: vuelve a dibujar sin animaciones ni sonido (por ejemplo al cambiar el idioma de los stats)
+  function grade(fromUser, quiet) {
     clearFormError();
     const lines = readForm();
     const problem = problemWith(lines);
@@ -233,9 +236,18 @@
       return false;
     }
     res.naming = nameFor(res, lines);
+    res.results.forEach((r, i) => { r.isNegative = lines[i].isNegative; });
     lastGrade = { res, lines };
-    render(res, lines);
+    render(res, lines, quiet);
     saveToHash(lines, res.naming.name);
+    UI.setLastRiven({
+      source: 'Calificar',
+      title: res.naming.full || 'Riven sin nombre',
+      cls: classSel.value,
+      rank: Number(rankSel.value),
+      disposition,
+      res,
+    });
     if (fromUser && window.innerWidth <= 860) resultsEl.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
     return true;
   }
@@ -260,33 +272,7 @@
 
   // ---------- Mostrar resultados ----------
 
-  function displayValue(stat, v, neg) {
-    if (stat.unit === 'x') {
-      const m = neg ? 1 - v / 100 : 1 + v / 100;
-      return 'x' + m.toFixed(2);
-    }
-    const shownNeg = stat.inverted ? !neg : neg;
-    return (shownNeg ? '-' : '+') + v.toFixed(1) + stat.unit;
-  }
-
-  const rangeText = (stat, n) => stat.unit === 'x' ? n.toFixed(1) : n.toFixed(1) + stat.unit;
-  const signed = n => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
-
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-
-  function button(cls, text, onClick) {
-    const b = el('button', cls, text);
-    b.type = 'button';
-    b.addEventListener('click', onClick);
-    return b;
-  }
-
-  function render(res, lines) {
+  function render(res, lines, quiet) {
     resultsEl.innerHTML = '';
     const godRoll = res.godRoll && !res.results.some(r => r.outOfRange);
     form.classList.toggle('is-godroll', godRoll);
@@ -324,12 +310,14 @@
     const list = el('ol', 'result-list');
     resultsEl.appendChild(list);
 
-    const step = reducedMotion ? 0 : 220;
+    const step = reducedMotion || quiet ? 0 : 220;
     res.results.forEach((r, i) => {
       const li = buildRow(r, lines[i].isNegative);
       li.style.animationDelay = (i * step) + 'ms';
+      if (quiet) li.classList.add('is-static');
       list.appendChild(li);
-      setTimeout(() => celebrate(li, r), i * step + 200);
+      if (quiet) celebrate(li, r, true);
+      else setTimeout(() => celebrate(li, r), i * step + 200);
     });
   }
 
@@ -337,13 +325,15 @@
     // Un valor imposible no recibe nota: casi siempre es un error de tipeo o de lectura.
     const letter = r.outOfRange ? '?' : r.grade;
     const li = el('li', 'result tier-' + (r.outOfRange ? 'x' : r.tier));
+    // un negativo alto no es bueno: sin brillo dorado, color según cuánto te afecta
+    if (neg) li.classList.add('is-neg', 'neg-' + (r.negativeImpact || 'normal'));
     const gradeEl = el('div', 'grade', letter);
     gradeEl.setAttribute('aria-label', r.outOfRange ? 'Sin nota: fuera de rango' : 'Nota ' + r.grade);
     li.appendChild(gradeEl);
 
     const body = el('div');
     const head = el('div', 'result-head');
-    const name = el('span', 'result-name', r.stat.name);
+    const name = el('span', 'result-name', UI.statName(r.stat));
     if (neg) name.appendChild(el('span', 'tag tag-neg', 'negativo'));
     if (r.stat.splice) name.appendChild(el('span', 'tag tag-splice', 'empalme'));
     head.appendChild(name);
@@ -394,10 +384,11 @@
   }
 
   // La parte de la "dopamina": contador, marcador, chispas y sonido.
-  function celebrate(li, r) {
+  function celebrate(li, r, quiet) {
     li._marker.style.left = ((r.deviation + 10) / 20 * 100) + '%';
+    if (quiet) { li._dev.textContent = signed(r.outOfRange ? r.rawDev : r.deviation); return; }
     countUp(li._dev, r.outOfRange ? r.rawDev : r.deviation);
-    if (r.outOfRange) return;
+    if (r.outOfRange || r.negativeImpact) return; // los negativos no se festejan
     if (r.grade === 'S+') {
       sparks(li.querySelector('.grade'));
       chime([523.25, 659.25, 783.99, 1046.5, 1318.5]);
@@ -438,27 +429,7 @@
     }
   }
 
-  let audioCtx;
-  function chime(notes) {
-    if (!soundBox.checked) return;
-    try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const now = audioCtx.currentTime;
-      notes.forEach((f, i) => {
-        const o = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        o.type = 'triangle';
-        o.frequency.value = f;
-        const t = now + i * 0.07;
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.08, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-        o.connect(g).connect(audioCtx.destination);
-        o.start(t);
-        o.stop(t + 1);
-      });
-    } catch (_) { /* sin audio, sin problema */ }
-  }
+  const chime = notes => { if (soundBox.checked) UI.chime(notes); };
 
   // ---------- Leer captura ----------
 
@@ -640,12 +611,11 @@
     return true;
   }
 
-  const CLASS_NAMES = { rifle: 'Rifle', shotgun: 'Shotgun', pistol: 'Pistola', kitgun: 'Kitgun', melee: 'Melee', zaw: 'Zaw', archgun: 'Archgun' };
-
   function renderSaved(highlightId) {
     const list = $('#saved-list');
     const rivens = Store.list();
     $('#saved-empty').hidden = rivens.length > 0;
+    $('#saved-count').textContent = rivens.length ? String(rivens.length) : '';
     list.innerHTML = '';
     for (const r of rivens) {
       const li = el('li', 'saved-item tier-' + (r.tier || 'b') + (r.id === highlightId ? ' is-new' : ''));
@@ -655,7 +625,7 @@
       info.appendChild(el('span', 'saved-meta', (CLASS_NAMES[r.cls] || r.cls) + ', ' + r.format + ', rango ' + r.rank + ', ' + r.score + '/100'));
       const stats = r.lines.map(l => {
         const s = findStat(r.cls, l.id);
-        return (l.neg ? '−' : '+') + (s ? s.name : l.id);
+        return (l.neg ? '−' : '+') + (s ? UI.statName(s) : l.id);
       }).join('   ');
       info.appendChild(el('span', 'saved-stats', stats));
       li.appendChild(info);
@@ -749,18 +719,6 @@
     else toast('Copia la dirección desde la barra del navegador.');
   }
 
-  let toastTimer;
-  function toast(msg) {
-    const t = $('#toast');
-    t.textContent = msg;
-    t.hidden = false;
-    t.classList.remove('is-in');
-    void t.offsetWidth; // reinicia la animación si llegan dos avisos seguidos
-    t.classList.add('is-in');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
-  }
-
   // ---------- Ejemplo y tabla de escala ----------
 
   function loadExample() {
@@ -795,7 +753,22 @@
 
   $('#load-example').addEventListener('click', loadExample);
 
+  // Al cambiar el idioma de los stats se vuelven a dibujar las listas y el resultado.
+  document.addEventListener('rg:lang', () => {
+    for (const line of linesEl.children) {
+      const select = line.querySelector('.stat-select');
+      fillStatOptions(select, classSel.value, select.value);
+    }
+    renderSaved();
+    if (lastGrade) grade(false, true);
+  });
+
+  // Otras pestañas pueden pedir abrir un riven aquí (por ejemplo desde el modo en vivo).
+  document.addEventListener('rg:open-riven', e => openSaved(e.detail));
+  document.addEventListener('rg:saved', () => renderSaved());
+
   // ---------- Inicio ----------
+  UI.initTabs();
   buildScale();
   renderSaved();
   if (loadFromHash()) {
