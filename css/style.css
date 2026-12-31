@@ -491,7 +491,7 @@ select option { background: var(--veil-2); }
   border-top: 1px solid rgba(185,176,201,.12);
 }
 .how h2 { font-family: var(--display); font-weight: 600; font-size: 1.5rem; margin: 0 0 1rem; }
-.how-grid { display: grid; grid-template-columns: 1fr 320px; gap: 2.5rem; align-items: start; }
+.how-grid { display: grid; grid-template-columns: 1fr 400px; gap: 2.5rem; align-items: start; }
 .how-grid p { color: var(--ivory-dim); max-width: 68ch; }
 @media (max-width: 860px) { .how-grid { grid-template-columns: 1fr; } }
 
@@ -508,6 +508,7 @@ select option { background: var(--veil-2); }
 .scale caption { text-align: left; font-weight: 700; margin-bottom: .4rem; }
 .scale th { text-align: left; font-size: .85rem; color: var(--ivory-dim); font-weight: 600; padding: .3rem .5rem; }
 .scale td { padding: .35rem .5rem; border-top: 1px solid rgba(185,176,201,.1); }
+.scale .cat-equiv { color: var(--ivory-dim); font-size: .92rem; }
 .scale td:first-child { font-family: var(--display); font-weight: 800; width: 3.5rem; }
 
 .credits { font-size: .88rem; margin-top: 2rem; color: rgba(185,176,201,.7) !important; }

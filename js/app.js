@@ -789,6 +789,7 @@
       td.style.textAlign = 'left';
       tr.appendChild(td);
       tr.appendChild(el('td', null, f1(lower) + ' a ' + f1(upper)));
+      tr.appendChild(el('td', 'cat-equiv', G.CAT_EQUIV[g.grade] || ''));
       body.appendChild(tr);
     });
   }

@@ -13,7 +13,7 @@
   };
 
   // Escala de notas por desviación (%) respecto al promedio del formato.
-  // Ajustada para coincidir con el bot "Cat" en los ejemplos reales de tests/.
+  // Escala propia. El bot "Cat" usa tramos de 2% (S desde +9.5%, A+ desde +7.5%...); ver CAT_EQUIV.
   const GRADES = [
     { min: 9.5, grade: 'S+', tier: 'splus', label: '¡Stat perfecto!' },
     { min: 7, grade: 'S', tier: 's', label: '¡Stat casi perfecto!' },
@@ -24,6 +24,9 @@
     { min: -9.5, grade: 'C', tier: 'c', label: 'Stat bajo' },
     { min: -Infinity, grade: 'F', tier: 'f', label: 'Stat en el mínimo' },
   ];
+
+  // Nota equivalente en el bot Cat para cada nota de esta escala (se muestra en la tabla de la página).
+  const CAT_EQUIV = { 'S+': 'S', 'S': 'A+ o A', 'A': 'A o A−', 'B+': 'B+ o A−', 'B': 'B', 'B-': 'B− o C+', 'C': 'C+, C o C−', 'F': 'F' };
 
   const DEFAULT_DISPOSITION = 1.2;
 
@@ -125,7 +128,7 @@
     return best ? best.rank : null;
   }
 
-  const api = { FORMATS, GRADES, DEFAULT_DISPOSITION, formatOf, gradeFor, normalizeValue, gradeStat, gradeRiven, inferRank };
+  const api = { FORMATS, GRADES, CAT_EQUIV, DEFAULT_DISPOSITION, formatOf, gradeFor, normalizeValue, gradeStat, gradeRiven, inferRank };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RivenGrader = api;
 })(typeof self !== 'undefined' ? self : this);
