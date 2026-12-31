@@ -205,15 +205,21 @@
     return threshold;
   }
 
-  // Devuelve un canvas en blanco y negro (texto negro sobre blanco), agrandado si la captura es chica.
-  function prepareImage(img) {
-    const scale = Math.min(3, Math.max(1, 1400 / img.width));
-    const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
+  // Devuelve un canvas en blanco y negro (texto negro sobre blanco), agrandado si el texto es chico.
+  // src puede ser una imagen, un canvas o un video; rect (opcional) recorta una zona en píxeles de src.
+  // opts.adaptive ajusta el umbral al brillo de la zona (sirve para la carta atenuada de la elección).
+  function prepareImage(src, rect, opts) {
+    opts = opts || {};
+    const sw = src.videoWidth || src.naturalWidth || src.width;
+    const sh = src.videoHeight || src.naturalHeight || src.height;
+    const r = rect || { x: 0, y: 0, w: sw, h: sh };
+    const scale = Math.min(3, Math.max(1, 1400 / r.w));
+    const w = Math.round(r.w * scale), h = Math.round(r.h * scale);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, w, h);
+    g.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, w, h);
     const d = g.getImageData(0, 0, w, h);
     const px = d.data;
     const hist = new Array(256).fill(0);
@@ -224,7 +230,14 @@
       lum[j] = v;
       hist[lum[j]]++;
     }
-    const t = Math.max(otsu(hist, w * h), 120);
+    let floor = 120;
+    if (opts.adaptive) {
+      // percentil 98 del brillo: en una carta atenuada el texto llega a ~125 en vez de ~250
+      let acc = 0, p98 = 255;
+      for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= w * h * 0.02) { p98 = i; break; } }
+      floor = Math.max(55, p98 * 0.45);
+    }
+    const t = Math.max(otsu(hist, w * h), floor);
     for (let i = 0, j = 0; i < px.length; i += 4, j++) {
       const ink = lum[j] > t ? 0 : 255;
       px[i] = px[i + 1] = px[i + 2] = ink;
@@ -280,7 +293,19 @@
     }
   }
 
-  const api = { parseRivenText, joinLines, parseStatLine, matchStat, similarity, readImage, prepareImage };
+  // Lee solo una zona de una imagen, canvas o video (lo usa el modo en vivo).
+  async function readRegion(src, rect, opts, onProgress) {
+    progressCb = onProgress || (() => {});
+    const canvas = prepareImage(src, rect, opts);
+    const worker = await getWorker();
+    const { data } = await worker.recognize(canvas);
+    return data.text;
+  }
+
+  // Avisa si el lector ya está cargado (para no mostrar "cargando" de más).
+  const isReady = () => !!workerPromise;
+
+  const api = { parseRivenText, joinLines, parseStatLine, matchStat, similarity, readImage, readRegion, prepareImage, loadImage, isReady };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RivenOCR = api;
 })(typeof self !== 'undefined' ? self : this);
